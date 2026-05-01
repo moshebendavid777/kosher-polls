@@ -617,9 +617,20 @@ function kosher_get_poll_public_payload( $poll_id ) {
 	$state       = kosher_get_poll_state( $poll_id );
 	$user_id     = get_current_user_id();
 	$can_vote    = is_user_logged_in() && 'active' === $state && ! empty( $settings['options'] );
+	$cannot_vote_reason = '';
 	$user_vote   = $user_id ? kosher_get_poll_user_vote( $user_id, $poll_id ) : '';
 	$context_post = kosher_get_poll_context_post( $poll_id );
 	$options     = array();
+
+	if ( ! $can_vote ) {
+		if ( ! is_user_logged_in() ) {
+			$cannot_vote_reason = 'not_logged_in';
+		} elseif ( 'active' !== $state ) {
+			$cannot_vote_reason = 'poll_' . $state;
+		} elseif ( empty( $settings['options'] ) ) {
+			$cannot_vote_reason = 'missing_options';
+		}
+	}
 
 	foreach ( $settings['options'] as $option ) {
 		$count         = isset( $results['counts'][ $option['id'] ] ) ? (int) $results['counts'][ $option['id'] ] : 0;
@@ -647,6 +658,7 @@ function kosher_get_poll_public_payload( $poll_id ) {
 		'hideMetaLeft'   => ! empty( $settings['hide_meta_left'] ),
 		'totalVotes'     => (int) $results['total'],
 		'canVote'        => $can_vote,
+		'cannotVoteReason' => $cannot_vote_reason,
 		'userVote'       => $user_vote,
 		'hasVoted'       => '' !== $user_vote,
 		'state'          => $state,
@@ -671,6 +683,8 @@ function kosher_get_poll_public_payload( $poll_id ) {
  * @return string
  */
 function kosher_get_poll_markup( $poll_id ) {
+	kosher_enqueue_poll_assets();
+
 	$payload     = kosher_get_poll_public_payload( $poll_id );
 	$can_vote    = ! empty( $payload['canVote'] );
 	$login_url   = function_exists( 'kosher_get_auth_url' ) ? kosher_get_auth_url( 'login' ) : wp_login_url( get_permalink() );
@@ -774,18 +788,6 @@ function kosher_get_poll_markup( $poll_id ) {
 						</label>
 					<?php endforeach; ?>
 				</div>
-
-				<div class="kosher-poll-card__footer">
-					<?php if ( $can_vote && ! $payload['hasVoted'] ) : ?>
-						<button
-							type="submit"
-							class="kosher-poll-card__submit js-kosher-poll-submit"
-							disabled
-						>
-							<span><?php esc_html_e( 'Submit Vote', 'kosher' ); ?></span>
-						</button>
-					<?php endif; ?>
-				</div>
 			</form>
 		</div>
 	</article>
@@ -838,6 +840,8 @@ function kosher_get_active_poll_ids( $limit = -1 ) {
  * @return string
  */
 function kosher_get_polls_collection_markup( $args = array() ) {
+	kosher_enqueue_poll_assets();
+
 	$args = wp_parse_args(
 		$args,
 		array(
@@ -932,6 +936,38 @@ function kosher_render_poll_shortcode( $atts ) {
 }
 add_shortcode( 'kosher_poll', 'kosher_render_poll_shortcode' );
 add_shortcode( 'kosher_single_poll', 'kosher_render_poll_shortcode' );
+
+/**
+ * Handle fresh frontend poll payload requests.
+ *
+ * This lets cached pages refresh user-specific poll state before voting.
+ *
+ * @return void
+ */
+function kosher_handle_poll_payload_ajax() {
+	$poll_id = isset( $_REQUEST['poll_id'] ) ? absint( $_REQUEST['poll_id'] ) : 0;
+	$poll    = $poll_id ? get_post( $poll_id ) : null;
+
+	if ( ! $poll instanceof WP_Post || 'polls' !== $poll->post_type ) {
+		wp_send_json_error(
+			array(
+				'message' => __( 'Poll not found.', 'kosher' ),
+			),
+			404
+		);
+	}
+
+	wp_send_json_success(
+		array(
+			'payload'    => kosher_get_poll_public_payload( $poll_id ),
+			'voteNonce' => wp_create_nonce( 'kosher_poll_vote' ),
+			'isLoggedIn' => is_user_logged_in(),
+			'userId'    => get_current_user_id(),
+		)
+	);
+}
+add_action( 'wp_ajax_kosher_get_poll_payload', 'kosher_handle_poll_payload_ajax' );
+add_action( 'wp_ajax_nopriv_kosher_get_poll_payload', 'kosher_handle_poll_payload_ajax' );
 
 /**
  * Handle poll vote AJAX submissions.
@@ -1053,6 +1089,7 @@ function kosher_enqueue_poll_assets() {
 			array(
 				'ajaxUrl'  => admin_url( 'admin-ajax.php' ),
 				'nonce'    => wp_create_nonce( 'kosher_poll_vote' ),
+				'debug'    => defined( 'WP_DEBUG' ) && WP_DEBUG,
 				'messages' => array(
 					'loading' => __( 'Saving your vote...', 'kosher' ),
 					'success' => __( 'Your vote has been counted.', 'kosher' ),
