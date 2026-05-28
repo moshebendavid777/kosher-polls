@@ -16,13 +16,14 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 function kosher_get_poll_meta_keys() {
 	return array(
-		'description'     => '_kosher_poll_description',
-		'start'           => '_kosher_poll_start',
-		'end'             => '_kosher_poll_end',
-		'options'         => '_kosher_poll_options',
-		'context_type'    => '_kosher_poll_context_type',
-		'context_post_id' => '_kosher_poll_context_post_id',
-		'hide_meta_left'  => '_kosher_poll_hide_meta_left',
+		'description'          => '_kosher_poll_description',
+		'start'                => '_kosher_poll_start',
+		'end'                  => '_kosher_poll_end',
+		'options'              => '_kosher_poll_options',
+		'context_type'         => '_kosher_poll_context_type',
+		'context_post_id'      => '_kosher_poll_context_post_id',
+		'hide_meta_left'       => '_kosher_poll_hide_meta_left',
+		'hide_results_on_load' => '_kosher_poll_hide_results_on_load',
 	);
 }
 
@@ -253,13 +254,14 @@ function kosher_get_poll_settings( $poll_id ) {
 	}
 
 	return array(
-		'description'     => sanitize_textarea_field( (string) get_post_meta( $poll_id, $keys['description'], true ) ),
-		'start'           => kosher_normalize_poll_datetime_value( $start ),
-		'end'             => kosher_normalize_poll_datetime_value( $end ),
-		'options'         => $options,
-		'context_type'    => $context_type,
-		'context_post_id' => $context_post_id,
-		'hide_meta_left'  => in_array( (string) get_post_meta( $poll_id, $keys['hide_meta_left'], true ), array( '1', 'true', 'yes', 'on' ), true ),
+		'description'          => sanitize_textarea_field( (string) get_post_meta( $poll_id, $keys['description'], true ) ),
+		'start'                => kosher_normalize_poll_datetime_value( $start ),
+		'end'                  => kosher_normalize_poll_datetime_value( $end ),
+		'options'              => $options,
+		'context_type'         => $context_type,
+		'context_post_id'      => $context_post_id,
+		'hide_meta_left'       => in_array( (string) get_post_meta( $poll_id, $keys['hide_meta_left'], true ), array( '1', 'true', 'yes', 'on' ), true ),
+		'hide_results_on_load' => in_array( (string) get_post_meta( $poll_id, $keys['hide_results_on_load'], true ), array( '1', 'true', 'yes', 'on' ), true ),
 	);
 }
 
@@ -652,27 +654,28 @@ function kosher_get_poll_public_payload( $poll_id ) {
 	}
 
 	return array(
-		'pollId'         => $poll_id,
-		'title'          => get_the_title( $poll_id ),
-		'description'    => $settings['description'],
-		'hideMetaLeft'   => ! empty( $settings['hide_meta_left'] ),
-		'totalVotes'     => (int) $results['total'],
-		'canVote'        => $can_vote,
+		'pollId'            => $poll_id,
+		'title'             => get_the_title( $poll_id ),
+		'description'       => $settings['description'],
+		'hideMetaLeft'      => ! empty( $settings['hide_meta_left'] ),
+		'hideResultsOnLoad' => ! empty( $settings['hide_results_on_load'] ),
+		'totalVotes'        => (int) $results['total'],
+		'canVote'           => $can_vote,
 		'cannotVoteReason' => $cannot_vote_reason,
-		'userVote'       => $user_vote,
-		'hasVoted'       => '' !== $user_vote,
-		'state'          => $state,
-		'stateLabel'     => kosher_get_poll_state_label( $state ),
-		'contextType'    => $settings['context_type'],
-		'contextLabel'   => kosher_get_poll_context_types()[ $settings['context_type'] ],
-		'contextPost'    => $context_post instanceof WP_Post ? array(
+		'userVote'          => $user_vote,
+		'hasVoted'          => '' !== $user_vote,
+		'state'             => $state,
+		'stateLabel'        => kosher_get_poll_state_label( $state ),
+		'contextType'       => $settings['context_type'],
+		'contextLabel'      => kosher_get_poll_context_types()[ $settings['context_type'] ],
+		'contextPost'       => $context_post instanceof WP_Post ? array(
 			'id'    => $context_post->ID,
 			'title' => get_the_title( $context_post ),
 			'link'  => get_permalink( $context_post ),
 		) : null,
-		'startLabel'     => ! empty( $settings['start'] ) ? mysql2date( 'M j, Y g:i a', $settings['start'] ) : '',
-		'endLabel'       => ! empty( $settings['end'] ) ? mysql2date( 'M j, Y g:i a', $settings['end'] ) : '',
-		'options'        => $options,
+		'startLabel'        => ! empty( $settings['start'] ) ? mysql2date( 'M j, Y g:i a', $settings['start'] ) : '',
+		'endLabel'          => ! empty( $settings['end'] ) ? mysql2date( 'M j, Y g:i a', $settings['end'] ) : '',
+		'options'           => $options,
 	);
 }
 
@@ -685,18 +688,21 @@ function kosher_get_poll_public_payload( $poll_id ) {
 function kosher_get_poll_markup( $poll_id ) {
 	kosher_enqueue_poll_assets();
 
-	$payload     = kosher_get_poll_public_payload( $poll_id );
-	$can_vote    = ! empty( $payload['canVote'] );
-	$login_url   = function_exists( 'kosher_get_auth_url' ) ? kosher_get_auth_url( 'login' ) : wp_login_url( get_permalink() );
+	$payload              = kosher_get_poll_public_payload( $poll_id );
+	$can_vote             = ! empty( $payload['canVote'] );
+	$login_url            = function_exists( 'kosher_get_auth_url' ) ? kosher_get_auth_url( 'login' ) : wp_login_url( get_permalink() );
+	$hide_results_on_load = ! empty( $payload['hideResultsOnLoad'] );
 
 	ob_start();
 	?>
 	<article
-		class="kosher-polls-plugin kosher-poll-card<?php echo $payload['hasVoted'] ? ' has-voted' : ''; ?><?php echo 'active' === $payload['state'] ? ' is-active' : ' is-inactive'; ?>"
+		class="kosher-polls-plugin kosher-poll-card<?php echo $payload['hasVoted'] ? ' has-voted' : ''; ?><?php echo 'active' === $payload['state'] ? ' is-active' : ' is-inactive'; ?><?php echo $hide_results_on_load ? ' is-results-hidden' : ''; ?>"
 		data-poll-id="<?php echo esc_attr( $payload['pollId'] ); ?>"
 		data-user-vote="<?php echo esc_attr( $payload['userVote'] ); ?>"
 		data-has-voted="<?php echo $payload['hasVoted'] ? 'true' : 'false'; ?>"
 		data-can-vote="<?php echo $payload['canVote'] ? 'true' : 'false'; ?>"
+		data-hide-results-on-load="<?php echo $hide_results_on_load ? 'true' : 'false'; ?>"
+		data-results-visible="<?php echo $hide_results_on_load ? 'false' : 'true'; ?>"
 	>
 		<div class="kosher-poll-card__surface">
 			<div class="kosher-poll-card__header">
@@ -727,7 +733,7 @@ function kosher_get_poll_markup( $poll_id ) {
 
 			<?php if ( ! is_user_logged_in() ) : ?>
 				<div class="kosher-poll-card__empty">
-					<p><?php esc_html_e( 'Sign in to vote and unlock the live community results.', 'kosher' ); ?></p>
+					<p><?php echo esc_html( $hide_results_on_load ? __( 'Sign in to vote. Results are available below.', 'kosher' ) : __( 'Sign in to vote and view the live community results.', 'kosher' ) ); ?></p>
 					<a class="kosher-poll-card__cta" href="<?php echo esc_url( $login_url ); ?>"><?php esc_html_e( 'Log In to Vote', 'kosher' ); ?></a>
 				</div>
 			<?php elseif ( 'scheduled' === $payload['state'] ) : ?>
@@ -789,6 +795,17 @@ function kosher_get_poll_markup( $poll_id ) {
 					<?php endforeach; ?>
 				</div>
 			</form>
+			<?php if ( $hide_results_on_load ) : ?>
+				<button
+					type="button"
+					class="kosher-poll-card__results-toggle js-kosher-poll-show-results"
+					data-show-label="<?php esc_attr_e( 'See results', 'kosher' ); ?>"
+					data-hide-label="<?php esc_attr_e( 'Hide results', 'kosher' ); ?>"
+					aria-expanded="false"
+				>
+					<?php esc_html_e( 'See results', 'kosher' ); ?>
+				</button>
+			<?php endif; ?>
 		</div>
 	</article>
 	<?php

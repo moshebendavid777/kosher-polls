@@ -379,6 +379,11 @@
   transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.kosher-poll-card.is-results-hidden .kosher-poll-option__bar,
+.kosher-poll-card.is-results-hidden .kosher-poll-option__meta {
+  display: none;
+}
+
 .kosher-poll-option__meta-left {
   display: flex;
   align-items: center;
@@ -410,6 +415,33 @@
 
 .kosher-poll-card__footer {
   justify-content: flex-start;
+}
+
+.kosher-poll-card__results-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--poll-accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.kosher-poll-card__results-toggle:hover,
+.kosher-poll-card__results-toggle:focus-visible {
+  color: #4d0c50;
+}
+
+.kosher-poll-card__results-toggle[hidden] {
+  display: none;
 }
 
 .kosher-poll-card__submit {

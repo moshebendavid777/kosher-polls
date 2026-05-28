@@ -5,13 +5,7 @@
 
   window.KosherPollsDebug = debugEntries;
 
-  const log = (event, details = {}) => {
-    console.log(`[Kosher Polls] ${event}`, details);
-  };
-
   const debug = (event, details = {}) => {
-    log(event, details);
-
     const entry = {
       time: new Date().toISOString(),
       event,
@@ -30,6 +24,31 @@
 
   const formatNumber = (value) => new Intl.NumberFormat().format(value || 0);
   const canCardVote = (card) => card.dataset.canVote === 'true';
+  const areResultsVisible = (card) => card.dataset.resultsVisible === 'true';
+
+  const syncResultsVisibility = (card) => {
+    const shouldHideOnLoad = card.dataset.hideResultsOnLoad === 'true';
+    const visible = !shouldHideOnLoad || areResultsVisible(card);
+
+    card.classList.toggle('is-results-hidden', !visible);
+    card.querySelectorAll('.js-kosher-poll-show-results').forEach((button) => {
+      button.hidden = !shouldHideOnLoad;
+      button.setAttribute('aria-expanded', visible ? 'true' : 'false');
+      button.textContent = visible
+        ? (button.dataset.hideLabel || 'Hide results')
+        : (button.dataset.showLabel || 'See results');
+    });
+  };
+
+  const toggleResults = (card) => {
+    card.dataset.resultsVisible = areResultsVisible(card) ? 'false' : 'true';
+    syncResultsVisibility(card);
+
+    debug('results_toggled', {
+      pollId: card.dataset.pollId || '',
+      resultsVisible: card.dataset.resultsVisible || '',
+    });
+  };
 
   const parseJsonResponse = (raw) => {
     if (!raw) {
@@ -114,7 +133,16 @@
     card.dataset.cannotVoteReason = payload.cannotVoteReason || '';
     card.dataset.userVote = payload.userVote || '';
     card.dataset.hasVoted = payload.hasVoted ? 'true' : 'false';
+    card.dataset.hideResultsOnLoad = payload.hideResultsOnLoad ? 'true' : 'false';
+
+    if (!payload.hideResultsOnLoad) {
+      card.dataset.resultsVisible = 'true';
+    } else if (!card.dataset.resultsVisible) {
+      card.dataset.resultsVisible = 'false';
+    }
+
     card.classList.toggle('has-voted', !!payload.hasVoted);
+    syncResultsVisibility(card);
 
     card.querySelectorAll('.kosher-poll-card__empty').forEach((node) => {
       node.hidden = !!payload.canVote;
@@ -177,7 +205,7 @@
     const pollId = card.dataset.pollId || '';
 
     if (!pollId) {
-      log('refresh_skipped_missing_poll_id');
+      debug('refresh_skipped_missing_poll_id');
       return;
     }
 
@@ -342,10 +370,17 @@
       });
 
       syncSelection(card);
+      syncResultsVisibility(card);
+
+      card.querySelectorAll('.js-kosher-poll-show-results').forEach((button) => {
+        button.addEventListener('click', () => {
+          toggleResults(card);
+        });
+      });
 
       card.querySelectorAll('.kosher-poll-option').forEach((option) => {
         option.addEventListener('click', async (event) => {
-          log('option_click', {
+          debug('option_click', {
             pollId: card.dataset.pollId || '',
             optionId: option.dataset.optionId || '',
             target: event.target?.tagName || '',
@@ -361,7 +396,7 @@
 
           const payload = await refreshPollState(card);
 
-          log('option_click_refresh_result', {
+          debug('option_click_refresh_result', {
             pollId: card.dataset.pollId || '',
             optionId: option.dataset.optionId || '',
             canVote: payload?.canVote || false,

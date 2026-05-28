@@ -209,9 +209,19 @@ function kosher_render_poll_builder_metabox( $post ) {
 
 						<label class="kosher-poll-admin__toggle">
 							<input type="checkbox" name="_kosher_poll_hide_meta_left" value="1" <?php checked( ! empty( $settings['hide_meta_left'] ) ); ?> />
+							<span class="kosher-poll-admin__switch" aria-hidden="true"></span>
 							<span class="kosher-poll-admin__toggle-copy">
 								<strong><?php esc_html_e( 'Hide option meta details', 'kosher' ); ?></strong>
 								<small><?php esc_html_e( 'Removes the avatars and vote-count label inside each option meta row, while keeping the percentage visible.', 'kosher' ); ?></small>
+							</span>
+						</label>
+
+						<label class="kosher-poll-admin__toggle">
+							<input type="checkbox" name="_kosher_poll_hide_results_on_load" value="1" <?php checked( ! empty( $settings['hide_results_on_load'] ) ); ?> />
+							<span class="kosher-poll-admin__switch" aria-hidden="true"></span>
+							<span class="kosher-poll-admin__toggle-copy">
+								<strong><?php esc_html_e( 'Hide results on load', 'kosher' ); ?></strong>
+								<small><?php esc_html_e( 'Hides percentages, result bars, vote counts, and avatars until visitors click the See results link.', 'kosher' ); ?></small>
 							</span>
 						</label>
 
@@ -602,8 +612,9 @@ function kosher_save_poll_builder( $post_id, $post ) {
 	$end          = isset( $_POST['_kosher_poll_end'] ) ? kosher_normalize_poll_datetime_value( wp_unslash( $_POST['_kosher_poll_end'] ) ) : '';
 	$context_type = isset( $_POST['_kosher_poll_context_type'] ) ? sanitize_key( wp_unslash( $_POST['_kosher_poll_context_type'] ) ) : 'custom';
 	$context_id   = isset( $_POST['_kosher_poll_context_post_id'] ) ? absint( $_POST['_kosher_poll_context_post_id'] ) : 0;
-	$hide_meta_left = ! empty( $_POST['_kosher_poll_hide_meta_left'] ) ? '1' : '';
-	$options      = isset( $_POST['_kosher_poll_options'] ) ? kosher_sanitize_poll_options( wp_unslash( $_POST['_kosher_poll_options'] ) ) : array();
+	$hide_meta_left       = ! empty( $_POST['_kosher_poll_hide_meta_left'] ) ? '1' : '';
+	$hide_results_on_load = ! empty( $_POST['_kosher_poll_hide_results_on_load'] ) ? '1' : '';
+	$options              = isset( $_POST['_kosher_poll_options'] ) ? kosher_sanitize_poll_options( wp_unslash( $_POST['_kosher_poll_options'] ) ) : array();
 
 	if ( ! isset( kosher_get_poll_context_types()[ $context_type ] ) ) {
 		$context_type = 'custom';
@@ -619,6 +630,7 @@ function kosher_save_poll_builder( $post_id, $post ) {
 	update_post_meta( $post_id, $keys['context_type'], $context_type );
 	update_post_meta( $post_id, $keys['context_post_id'], $context_id );
 	update_post_meta( $post_id, $keys['hide_meta_left'], $hide_meta_left );
+	update_post_meta( $post_id, $keys['hide_results_on_load'], $hide_results_on_load );
 	update_post_meta( $post_id, $keys['options'], $options );
 }
 add_action( 'save_post_polls', 'kosher_save_poll_builder', 10, 2 );
