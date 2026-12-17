@@ -1,1420 +1,412 @@
-.kosher-poll-admin,
-.kosher-poll-admin-side,
-.kosher-poll-voters-admin,
-.kosher-poll-tour {
-  --poll-admin-accent: #8a235e;
-  --poll-admin-accent-strong: #54153e;
-  --poll-admin-glow: #efb3ca;
-  --poll-admin-sand: #fbf7f0;
+/* Poll editor. The shared look is in polls-ui.css. */
+
+/* WordPress' own frame: the editor replaces the heading, the publish box and the box columns. */
+.js.kosher-poll-editor-screen .wrap > :is(.wp-heading-inline, .page-title-action),
+.js.kosher-poll-editor-screen #poststuff {
+  display: none !important;
 }
 
-.kosher-poll-admin {
+/* Question and answers, the preview next to them, everything else below. */
+.kp-editor__layout {
   display: grid;
-  gap: 24px;
-}
-
-.kosher-poll-admin__hero {
-  display: grid;
-  gap: 18px;
-  padding: 28px;
-  border: 1px solid rgba(138, 35, 94, 0.14);
-  border-radius: 24px;
-  background:
-    radial-gradient(circle at top right, rgba(224, 112, 166, 0.26), transparent 30%),
-    radial-gradient(circle at bottom left, rgba(237, 208, 144, 0.24), transparent 24%),
-    linear-gradient(135deg, #fff9f4 0%, #fff1f7 48%, #fffdf9 100%);
-  box-shadow: 0 24px 44px rgba(84, 21, 62, 0.1);
-}
-
-.kosher-poll-admin__hero h2,
-.kosher-poll-admin__section h3,
-.kosher-poll-admin__preview h4,
-.kosher-poll-admin__guide h4 {
-  margin: 0;
-}
-
-.kosher-poll-admin__hero-copy {
-  display: grid;
-  gap: 12px;
-}
-
-.kosher-poll-admin__hero-kicker {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
-.kosher-poll-admin__hero-copy p {
-  margin: 0;
-  max-width: 840px;
-  color: #5d5060;
-  font-size: 14px;
-  line-height: 1.75;
-}
-
-.kosher-poll-admin__eyebrow,
-.kosher-poll-admin-side__eyebrow {
-  display: inline-flex;
-  width: fit-content;
-  padding: 6px 11px;
-  border-radius: 999px;
-  background: rgba(138, 35, 94, 0.1);
-  color: var(--poll-admin-accent);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.kosher-poll-admin__hero-actions {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-}
-
-.kosher-poll-admin__hero-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 12px;
-  flex: 1 1 520px;
-}
-
-.kosher-poll-admin__hero-stat {
-  display: grid;
-  gap: 6px;
-  min-height: 88px;
-  padding: 16px 18px;
-  border: 1px solid rgba(122, 20, 122, 0.12);
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.78);
-}
-
-.kosher-poll-admin__hero-stat--score {
-  background:
-    radial-gradient(circle at top right, rgba(239, 179, 202, 0.34), transparent 38%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(255, 244, 248, 0.92));
-}
-
-.kosher-poll-admin__hero-stat span {
-  color: #6d5a70;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.kosher-poll-admin__hero-stat strong {
-  color: #311331;
-  font-size: 24px;
-  line-height: 1.1;
-}
-
-.kosher-poll-admin__hero-note {
-  color: #745865;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.kosher-poll-admin__workflow {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.kosher-poll-admin__workflow-step {
-  display: grid;
-  gap: 8px;
-  padding: 18px 20px;
-  border: 1px solid rgba(138, 35, 94, 0.12);
-  border-radius: 22px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(253, 244, 247, 0.92) 100%);
-  box-shadow: 0 12px 30px rgba(84, 21, 62, 0.05);
-}
-
-.kosher-poll-admin__workflow-step.is-active {
-  border-color: rgba(138, 35, 94, 0.22);
-  box-shadow: 0 18px 36px rgba(84, 21, 62, 0.08);
-}
-
-.kosher-poll-admin__workflow-step span {
-  color: var(--poll-admin-accent);
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-}
-
-.kosher-poll-admin__workflow-step strong {
-  color: var(--poll-admin-accent-strong);
-  font-size: 18px;
-  line-height: 1.2;
-}
-
-.kosher-poll-admin__workflow-step small {
-  color: #745865;
-  line-height: 1.6;
-}
-
-.kosher-poll-admin__canvas {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr);
-  gap: 24px;
+  grid-template-columns: minmax(0, 1fr) 414px;
+  grid-template-rows: auto 1fr;
+  gap: 16px 20px;
   align-items: start;
+  padding-bottom: 32px;
 }
 
-.kosher-poll-admin__main,
-.kosher-poll-admin__rail {
+.kp-editor__side,
+.kp-editor__more {
   display: grid;
-  gap: 24px;
-}
-
-.kosher-poll-admin__grid {
-  display: grid;
-  gap: 24px;
-}
-
-.kosher-poll-admin__section,
-.kosher-poll-admin__preview-card,
-.kosher-poll-admin__guide-card,
-.kosher-poll-admin__health,
-.kosher-poll-admin__analytics-card,
-.kosher-poll-admin__embed-card {
-  display: grid;
-  gap: 18px;
-  padding: 24px;
-  border: 1px solid #ece0ed;
-  border-radius: 22px;
-  background: #fff;
-  box-shadow: 0 12px 28px rgba(94, 15, 94, 0.05);
-}
-
-.kosher-poll-admin__section-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
   gap: 16px;
+  min-width: 0;
 }
 
-.kosher-poll-admin__button,
-.kosher-poll-admin .button.kosher-poll-admin__button,
-.kosher-poll-admin-side .button.kosher-poll-admin__button,
-.kosher-poll-voters-admin .button.kosher-poll-admin__button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 40px;
-  padding: 0 18px;
-  border: 1px solid rgba(138, 35, 94, 0.28);
-  border-radius: 999px;
-  background: #fff;
-  color: var(--poll-admin-accent);
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1;
-  text-decoration: none;
-  box-shadow: none;
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, opacity 160ms ease;
+.kp-editor__side {
+  grid-row: 1 / span 2;
+  grid-column: 2;
 }
 
-.kosher-poll-admin__button:hover,
-.kosher-poll-admin .button.kosher-poll-admin__button:hover,
-.kosher-poll-admin-side .button.kosher-poll-admin__button:hover,
-.kosher-poll-voters-admin .button.kosher-poll-admin__button:hover {
-  border-color: var(--poll-admin-accent);
-  background: rgba(138, 35, 94, 0.07);
-  color: var(--poll-admin-accent-strong);
+.kp-editor__compose > .kp-card__body {
+  padding-top: 18px;
 }
 
-.kosher-poll-admin__button--primary,
-.kosher-poll-admin .button-primary.kosher-poll-admin__button--primary,
-.kosher-poll-admin-side .button-primary.kosher-poll-admin__button--primary {
-  border-color: var(--poll-admin-accent);
-  background: var(--poll-admin-accent);
-  color: #fff;
-}
-
-.kosher-poll-admin__button--primary:hover,
-.kosher-poll-admin .button-primary.kosher-poll-admin__button--primary:hover,
-.kosher-poll-admin-side .button-primary.kosher-poll-admin__button--primary:hover {
-  border-color: var(--poll-admin-accent-strong);
-  background: var(--poll-admin-accent-strong);
-  color: #fff;
-}
-
-.kosher-poll-admin__text-button,
-.kosher-poll-admin .button-link.kosher-poll-admin__text-button,
-.kosher-poll-admin .button-link-delete.kosher-poll-admin__text-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 30px;
-  padding: 0 10px;
-  border: 1px solid rgba(138, 35, 94, 0.16);
-  border-radius: 999px;
-  background: #fff;
-  color: var(--poll-admin-accent);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
-  text-decoration: none;
-}
-
-.kosher-poll-admin__text-button:hover,
-.kosher-poll-admin .button-link.kosher-poll-admin__text-button:hover {
-  border-color: rgba(138, 35, 94, 0.34);
-  color: var(--poll-admin-accent-strong);
-}
-
-.kosher-poll-admin__text-button--danger,
-.kosher-poll-admin .button-link-delete.kosher-poll-admin__text-button--danger {
-  border-color: rgba(184, 28, 28, 0.16);
-  color: #9b1c1c;
-}
-
-.kosher-poll-admin__text-button--danger:hover,
-.kosher-poll-admin .button-link-delete.kosher-poll-admin__text-button--danger:hover {
-  border-color: rgba(184, 28, 28, 0.34);
-  background: rgba(184, 28, 28, 0.06);
-  color: #7f1d1d;
-}
-
-.kosher-poll-admin__embed-card {
-  background:
-    linear-gradient(180deg, #ffffff 0%, #fbfaf8 100%);
-}
-
-.kosher-poll-admin__embed-card-head {
-  display: grid;
-  gap: 10px;
-}
-
-.kosher-poll-admin__embed-card-head strong {
-  color: var(--poll-admin-accent-strong);
-  font-size: 18px;
-  line-height: 1.2;
-}
-
-.kosher-poll-admin__embed-card p {
+/* Question: WordPress' title field */
+.kp #titlediv,
+.kp #titlewrap {
   margin: 0;
-  color: #675c67;
-  line-height: 1.65;
 }
 
-.kosher-poll-admin__export-disclaimer {
-  padding: 12px 14px;
-  border: 1px solid rgba(122, 20, 122, 0.12);
-  border-radius: 12px;
-  background: #fbfaf8;
-  font-size: 12px;
-}
-
-.kosher-poll-admin__shortcode-copy {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
-  align-items: end;
-}
-
-.kosher-poll-admin__shortcode-field {
-  display: grid;
-  gap: 8px;
-}
-
-.kosher-poll-admin__shortcode-field span {
-  color: #6d5a70;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.kosher-poll-admin__shortcode-field code {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: 42px;
-  padding: 0 12px;
-  border: 1px solid #e8dde7;
-  border-radius: 12px;
-  background: #fff;
-  color: #311331;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.kosher-poll-admin__copy-alert {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  min-height: 34px;
-  padding: 0 12px;
-  border: 1px solid rgba(34, 128, 80, 0.18);
-  border-radius: 999px;
-  background: rgba(34, 128, 80, 0.08);
-  color: #166534;
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.kosher-poll-admin__copy-alert[hidden] {
+.kp #title-prompt-text {
   display: none;
 }
 
-.kosher-poll-admin__section-head p {
-  margin: 6px 0 0;
-  color: #6c6964;
-  line-height: 1.7;
-}
-
-.kosher-poll-admin__template-bar {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 18px 20px;
-  border: 1px solid rgba(138, 35, 94, 0.1);
-  border-radius: 18px;
-  background:
-    radial-gradient(circle at top right, rgba(239, 179, 202, 0.18), transparent 30%),
-    linear-gradient(180deg, #fffdfd 0%, #fff5f8 100%);
-}
-
-.kosher-poll-admin__template-bar strong,
-.kosher-poll-admin__analytics-card-head strong {
-  color: var(--poll-admin-accent-strong);
-}
-
-.kosher-poll-admin__template-bar p,
-.kosher-poll-admin__analytics-card p {
-  margin: 6px 0 0;
-  color: #745865;
-  line-height: 1.7;
-}
-
-.kosher-poll-admin__template-buttons {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.kosher-poll-admin__template-buttons .button {
-  min-height: 38px;
-  border-color: rgba(138, 35, 94, 0.18);
-  border-radius: 999px;
-  color: var(--poll-admin-accent-strong);
-}
-
-.kosher-poll-admin__interaction-note {
-  display: grid;
-  gap: 6px;
-  padding: 14px 18px;
-  border-radius: 16px;
-  background: var(--poll-admin-sand);
-  border: 1px dashed rgba(138, 35, 94, 0.16);
-}
-
-.kosher-poll-admin__interaction-note strong {
-  color: var(--poll-admin-accent-strong);
-}
-
-.kosher-poll-admin__interaction-note span {
-  color: #6f6466;
-}
-
-.kosher-poll-admin__row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.kosher-poll-admin__field {
-  display: grid;
-  gap: 8px;
-}
-
-.kosher-poll-admin__field > span {
-  color: #413041;
-  font-weight: 700;
-}
-
-.kosher-poll-admin__field input[type="text"],
-.kosher-poll-admin__field input[type="search"],
-.kosher-poll-admin__field input[type="datetime-local"],
-.kosher-poll-admin__field select,
-.kosher-poll-admin__field textarea {
-  width: 100%;
-  padding: 13px 15px;
-  border: 1px solid #dbcfe0;
-  border-radius: 14px;
-  background: #fffdfd;
-  box-shadow: none;
-}
-
-.kosher-poll-admin__field textarea {
-  min-height: 98px;
-  resize: vertical;
-}
-
-.kosher-poll-admin__toggle {
-  position: relative;
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-  padding: 16px 18px;
-  border: 1px solid rgba(138, 35, 94, 0.12);
-  border-radius: 18px;
-  background: linear-gradient(180deg, #fffdfd 0%, #fff6f9 100%);
-  cursor: pointer;
-}
-
-.kosher-poll-admin__toggle input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.kosher-poll-admin__switch {
-  position: relative;
-  width: 48px;
-  height: 28px;
-  border: 1px solid rgba(116, 88, 101, 0.28);
-  border-radius: 999px;
-  background: #e8dee5;
-  box-shadow: inset 0 1px 2px rgba(49, 19, 49, 0.12);
-  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
-}
-
-.kosher-poll-admin__switch::after {
-  content: "";
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 2px 6px rgba(49, 19, 49, 0.2);
-  transition: transform 160ms ease;
-}
-
-.kosher-poll-admin__toggle input:checked + .kosher-poll-admin__switch {
-  border-color: var(--poll-admin-accent);
-  background: var(--poll-admin-accent);
-  box-shadow: inset 0 1px 2px rgba(49, 19, 49, 0.14), 0 0 0 3px rgba(138, 35, 94, 0.12);
-}
-
-.kosher-poll-admin__toggle input:checked + .kosher-poll-admin__switch::after {
-  transform: translateX(20px);
-}
-
-.kosher-poll-admin__toggle input:focus-visible + .kosher-poll-admin__switch {
-  outline: 2px solid var(--poll-admin-accent);
-  outline-offset: 3px;
-}
-
-.kosher-poll-admin__toggle-copy {
-  display: grid;
-  gap: 4px;
-}
-
-.kosher-poll-admin__toggle-copy strong {
-  color: #311331;
-}
-
-.kosher-poll-admin__toggle-copy small {
-  color: #745865;
-  line-height: 1.6;
-}
-
-.kosher-poll-admin__options {
-  display: grid;
-  gap: 14px;
-}
-
-.kosher-poll-admin__options.is-sorting .kosher-poll-admin__option {
-  opacity: 0.88;
-  transform: none;
-}
-
-.kosher-poll-admin__option,
-.kosher-poll-admin__option-placeholder {
-  border-radius: 20px;
-}
-
-.kosher-poll-admin__option {
-  display: grid;
-  gap: 16px;
-  padding: 18px;
-  border: 1px solid #eadcf1;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(251, 245, 252, 0.98) 100%);
-  box-shadow: 0 12px 24px rgba(94, 15, 94, 0.05);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.kosher-poll-admin__option:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 18px 28px rgba(94, 15, 94, 0.08);
-}
-
-.kosher-poll-admin__option.is-dragging,
-.kosher-poll-admin__option.ui-sortable-helper {
-  transform: none;
-  box-shadow: 0 20px 38px rgba(94, 15, 94, 0.14);
-}
-
-.kosher-poll-admin__option-placeholder {
-  min-height: 212px;
-  border: 1px dashed rgba(122, 20, 122, 0.2);
-  background: rgba(122, 20, 122, 0.04);
-}
-
-.kosher-poll-admin__option-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.kosher-poll-admin__option-top-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.kosher-poll-admin__drag {
-  display: grid;
-  grid-template-columns: repeat(2, 6px);
-  gap: 4px;
-  width: 34px;
-  height: 34px;
-  padding: 7px;
-  border: 1px solid #ddcde2;
-  border-radius: 12px;
-  background: #fff;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-
-.kosher-poll-admin__drag span {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: #a46da4;
-}
-
-.kosher-poll-admin__drag:active {
-  cursor: grabbing;
-}
-
-.kosher-poll-admin__option-order {
-  display: inline-flex;
-  align-items: center;
-  min-height: 34px;
+.kp #titlewrap #title {
+  height: 42px;
   padding: 0 12px;
-  border-radius: 999px;
-  background: rgba(122, 20, 122, 0.08);
-  color: #6a2e6a;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.kp #titlewrap #title::placeholder {
+  font-weight: 400;
+}
+
+.kp #titlediv .inside {
+  margin: 0;
+}
+
+.kp #edit-slug-box {
+  min-height: 0;
+  margin: 6px 0 0;
+  padding: 0;
+  color: var(--kp-muted);
   font-size: 12px;
-  font-weight: 700;
+  line-height: 24px;
+  overflow-wrap: anywhere;
 }
 
-.kosher-poll-admin__reorder-buttons {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
+.kp #edit-slug-box:empty {
+  display: none;
 }
 
-.kosher-poll-admin__option-stats {
+.kp #edit-slug-box .button {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.kp #edit-slug-box input {
+  width: 22em;
+  min-height: 26px;
+  font-size: 12px;
+}
+
+.kp .kp-answers {
+  min-height: 168px;
+}
+
+.kp .is-missing {
+  border-color: var(--kp-danger) !important;
+}
+
+.kp-notes {
   display: grid;
-  justify-items: end;
-  gap: 2px;
+  gap: 4px;
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 7px;
+  background: #fdf1d8;
+  color: #7a4b00;
+  font-size: 12px;
 }
 
-.kosher-poll-admin__option-stats small {
-  color: #7a6d7a;
+.kp-notes li {
+  margin: 0;
 }
 
-.kosher-poll-admin__option-stats strong {
-  color: #311331;
-  font-size: 22px;
-  line-height: 1;
+/* Preview. The iframe is as wide as a real screen; its middle, where the poll is, stays in view. */
+.kp-stage {
+  overflow: hidden auto;
+  max-height: max(280px, calc(100vh - 230px));
+  border-top: 1px solid var(--kp-line-soft);
+  border-radius: 0 0 var(--kp-radius) var(--kp-radius);
+  background: #fff;
 }
 
-.kosher-poll-admin__option-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.kosher-poll-admin__option-row .kosher-poll-admin__field {
-  flex: 1 1 auto;
-}
-
-.kosher-poll-admin__option-actions {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: wrap;
-  padding-top: 34px;
-}
-
-.kosher-poll-admin__option-meter {
-  height: 10px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: #eee4ef;
-}
-
-.kosher-poll-admin__option-meter span {
+.kp-stage iframe {
   display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #7a147a, #cf4cc0);
+  max-width: none;
+  border: 0;
+  transform-origin: 0 0;
 }
 
-.kosher-poll-admin__selection {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  margin-top: 10px;
-  padding: 13px 14px;
-  border-radius: 14px;
-  background: rgba(122, 20, 122, 0.06);
+.kp-preview__error {
+  padding: 0 20px 14px;
 }
 
-.kosher-poll-admin__selection-copy {
+/* Publishing: WordPress' own status, visibility and date controls */
+.kp-publishing #misc-publishing-actions {
   display: grid;
+  gap: 8px;
+  padding: 0;
+}
+
+.kp-publishing .misc-pub-section {
+  padding: 0;
+  color: var(--kp-muted);
+}
+
+.kp-publishing .misc-pub-section::before,
+.kp-publishing .misc-pub-section #timestamp::before,
+.kp-publishing #visibility::before {
+  content: none !important;
+}
+
+.kp-publishing .misc-pub-section :is(span, b) {
+  font-weight: 500;
+}
+
+.kp-publishing .misc-pub-section :is(b, #post-status-display, #post-visibility-display) {
+  color: var(--kp-text);
+}
+
+.kp-publishing #timestamp {
+  font-weight: 400;
+}
+
+.kp-publishing :is(#post-status-select, #post-visibility-select, #timestampdiv) {
+  margin: 8px 0 4px;
+  padding: 12px;
+  border-radius: 7px;
+  background: var(--kp-page);
+  line-height: 2;
+}
+
+.kp-publishing :is(#post-status-select, #post-visibility-select, #timestampdiv) p {
+  margin: 8px 0 0;
+}
+
+.kp-publishing #post-status-select select {
+  margin-bottom: 8px;
+}
+
+.kp-publishing .button {
+  min-height: 30px;
+  margin-right: 8px;
+  padding: 0 12px;
+}
+
+.kp-publishing .timestamp-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
 }
 
-.kosher-poll-admin__selection-copy small {
-  color: #6e6370;
+.kp .kp-publishing .timestamp-wrap :is(select, input) {
+  width: auto;
+  min-height: 32px;
+  padding: 0 6px;
+  font-size: 13px;
 }
 
-.kosher-poll-admin__empty,
-.kosher-poll-admin__search-empty,
-.kosher-poll-admin__preview-empty {
-  padding: 18px;
-  border: 1px dashed #d8cdbf;
-  border-radius: 16px;
-  color: #6d665e;
-  background: #fbf8f3;
+.kp .kp-publishing .timestamp-wrap select {
+  padding-right: 24px;
 }
 
-.kosher-poll-admin__search-results {
-  display: grid;
+.kp .kp-publishing .timestamp-wrap input {
+  width: 34px;
+}
+
+.kp .kp-publishing .timestamp-wrap #aa {
+  width: 50px;
+}
+
+.kp-publishing #delete-action {
+  float: none;
+  line-height: 1.5;
+}
+
+.kp .submitdelete {
+  color: var(--kp-danger);
+}
+
+.kp-shortcode {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  margin-top: 10px;
 }
 
-.kosher-poll-admin__search-item {
+.kp-shortcode code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--kp-page);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Linked content */
+.kp-results {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--kp-line);
+  border-radius: 7px;
+}
+
+.kp-results > * {
+  padding: 8px 12px;
+}
+
+.kp-results button {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  width: 100%;
-  padding: 12px 14px;
-  border: 1px solid #e4dbcf;
-  border-radius: 12px;
+  border: 0;
   background: #fff;
+  color: var(--kp-text);
+  font-size: 13px;
   text-align: left;
   cursor: pointer;
 }
 
-.kosher-poll-admin__search-item:hover {
-  border-color: #7a147a;
+.kp-results button + button {
+  border-top: 1px solid var(--kp-line-soft);
 }
 
-.kosher-poll-admin__preview {
-  display: grid;
-  gap: 14px;
+.kp-results button strong {
+  font-weight: 500;
 }
 
-.kosher-poll-admin__health {
-  overflow: hidden;
-  background:
-    radial-gradient(circle at top right, rgba(239, 179, 202, 0.24), transparent 32%),
-    linear-gradient(180deg, #fffaf6 0%, #fff3f8 100%);
+.kp-results button:is(:hover, :focus-visible) {
+  background: var(--kp-accent-soft);
 }
 
-.kosher-poll-admin__health-score {
-  display: grid;
-  gap: 10px;
-}
-
-.kosher-poll-admin__health-score strong {
-  display: block;
-  margin-top: 10px;
-  color: var(--poll-admin-accent-strong);
-  font-size: 30px;
-  line-height: 1;
-}
-
-.kosher-poll-admin__health-score p {
-  margin: 0;
-  color: #745865;
-  line-height: 1.7;
-}
-
-.kosher-poll-admin__health-meter {
-  height: 12px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: rgba(138, 35, 94, 0.08);
-}
-
-.kosher-poll-admin__health-meter span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, var(--poll-admin-accent-strong), var(--poll-admin-accent), var(--poll-admin-glow));
-  transition: width 0.2s ease;
-}
-
-.kosher-poll-admin__preview-head {
-  display: grid;
-  gap: 8px;
-}
-
-.kosher-poll-admin__preview-head strong {
-  color: #311331;
-  font-size: 20px;
-}
-
-.kosher-poll-admin__preview-card {
-  gap: 20px;
-  background:
-    radial-gradient(circle at top right, rgba(239, 179, 202, 0.22), transparent 28%),
-    linear-gradient(180deg, #ffffff 0%, #fdf5f8 100%);
-}
-
-.kosher-poll-admin__preview-card-head {
+.kp-selection {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 7px;
+  background: var(--kp-page);
 }
 
-.kosher-poll-admin__preview-state-pill,
-.kosher-poll-admin__preview-total-pill {
-  display: inline-flex;
-  align-items: center;
-  min-height: 34px;
-  padding: 0 12px;
-  border: 1px solid rgba(122, 20, 122, 0.12);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.8);
-  color: #5d3b5d;
+.kp-selection strong {
+  font-weight: 500;
+}
+
+.kp :is(.kp-results, .kp-selection) small {
+  color: var(--kp-muted);
   font-size: 12px;
-  font-weight: 700;
 }
 
-.kosher-poll-admin__preview-total-pill strong {
-  margin-right: 6px;
+/* Votes */
+.kp-votes {
+  border-top: 1px solid var(--kp-line-soft);
 }
 
-.kosher-poll-admin__preview-card h4 {
-  font-size: 24px;
-  line-height: 1.2;
-  color: #261126;
+.kp-vote {
+  border-bottom: 1px solid var(--kp-line-soft);
 }
 
-.kosher-poll-admin__preview-card p {
-  margin: 0;
-  color: #645766;
-  line-height: 1.7;
+.kp-vote:last-child {
+  border-bottom: 0;
 }
 
-.kosher-poll-admin__preview-schedule {
+.kp-vote__row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.kosher-poll-admin__preview-schedule div {
-  display: grid;
-  gap: 5px;
-  padding: 12px 14px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.86);
-  border: 1px solid rgba(138, 35, 94, 0.08);
-}
-
-.kosher-poll-admin__preview-schedule span {
-  color: #7a6b7b;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.kosher-poll-admin__preview-schedule strong {
-  color: var(--poll-admin-accent-strong);
-  line-height: 1.45;
-}
-
-.kosher-poll-admin__preview-context {
-  display: grid;
-  gap: 6px;
-  padding: 14px 16px;
-  border-radius: 18px;
-  background: rgba(122, 20, 122, 0.05);
-}
-
-.kosher-poll-admin__preview-context span {
-  color: #7a6b7b;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.kosher-poll-admin__preview-options {
-  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) minmax(60px, 160px) 64px 40px;
   gap: 12px;
-}
-
-.kosher-poll-admin__preview-option {
-  display: grid;
-  gap: 10px;
-  padding: 14px 16px;
-  border: 1px solid #eadcf1;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.92);
-}
-
-.kosher-poll-admin__preview-option-head {
-  display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.kosher-poll-admin__preview-option-head strong {
-  color: #2b172b;
-}
-
-.kosher-poll-admin__preview-option-head span,
-.kosher-poll-admin__preview-option small {
-  color: #6f6370;
-}
-
-.kosher-poll-admin__preview-option-bar {
-  height: 8px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: #eee4ef;
-}
-
-.kosher-poll-admin__preview-option-bar span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #7a147a, #cf4cc0);
-}
-
-.kosher-poll-admin__guide-list {
-  display: grid;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
+  min-height: 42px;
+  padding: 8px 20px;
   list-style: none;
 }
 
-.kosher-poll-admin__guide-list li {
-  position: relative;
-  padding: 14px 14px 14px 44px;
-  border-radius: 16px;
-  background: #faf6fb;
-  color: #5d5160;
+summary.kp-vote__row {
+  cursor: pointer;
 }
 
-.kosher-poll-admin__guide-list li::before {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 16px;
-  width: 16px;
-  height: 16px;
-  border: 2px solid #d0bfd5;
-  border-radius: 50%;
-  transform: translateY(-50%);
+summary.kp-vote__row:hover {
+  background: #fafafb;
 }
 
-.kosher-poll-admin__guide-list li.is-complete::before {
-  border-color: #7a147a;
-  background: radial-gradient(circle, #7a147a 0 52%, transparent 54%);
-}
-
-.kosher-poll-admin__analytics-card {
-  background:
-    radial-gradient(circle at top right, rgba(239, 179, 202, 0.22), transparent 30%),
-    linear-gradient(180deg, #fff 0%, #fff4f7 100%);
-}
-
-.kosher-poll-admin__analytics-card-head {
-  display: grid;
-  gap: 8px;
-}
-
-.kosher-poll-admin__analytics-card-note {
-  color: #745865;
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.kosher-poll-admin-side {
-  display: grid;
-  gap: 18px;
-}
-
-.kosher-poll-admin-side__launch {
-  display: grid;
-  gap: 10px;
-  padding: 18px;
-  border: 1px solid rgba(138, 35, 94, 0.14);
-  border-radius: 18px;
-  background:
-    radial-gradient(circle at top right, rgba(224, 112, 166, 0.22), transparent 32%),
-    linear-gradient(180deg, #fff 0%, #fff4f7 100%);
-}
-
-.kosher-poll-admin-side__launch h4 {
-  margin: 0;
-  color: #311331;
-  font-size: 22px;
-}
-
-.kosher-poll-admin-side__launch p {
-  margin: 0;
-  color: #665766;
-  line-height: 1.7;
-}
-
-.kosher-poll-admin-side__empty-note {
-  font-size: 13px;
-}
-
-.kosher-poll-admin-side__cards {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.kosher-poll-admin-side__card,
-.kosher-poll-admin-side__linked,
-.kosher-poll-admin-side__signal {
-  display: grid;
-  gap: 4px;
-  padding: 14px;
-  border: 1px solid #ece5db;
-  border-radius: 14px;
-  background: #fffdf9;
-}
-
-.kosher-poll-admin-side__card span,
-.kosher-poll-admin-side__linked span,
-.kosher-poll-admin-side__signal span {
-  color: #6f685f;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
-.kosher-poll-admin-side__signal strong {
-  color: var(--poll-admin-accent-strong);
-}
-
-.kosher-poll-admin-side__signal small {
-  color: #6f685f;
-  line-height: 1.65;
-}
-
-.kosher-poll-admin-side__breakdown {
-  display: grid;
-  gap: 12px;
-}
-
-.kosher-poll-admin-side__breakdown h4 {
-  margin: 0;
-}
-
-.kosher-poll-admin-side__option {
-  display: grid;
-  gap: 6px;
-}
-
-.kosher-poll-admin-side__option-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.kosher-poll-admin-side__option-bar {
-  height: 8px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: #efe9e0;
-}
-
-.kosher-poll-admin-side__option-bar span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #7a147a, #c248b0);
-}
-
-.kosher-poll-voters-admin {
-  display: grid;
-  gap: 18px;
-}
-
-.kosher-poll-voters-admin__group {
-  display: grid;
-  gap: 12px;
-  padding: 20px;
-  border: 1px solid #ece5db;
-  border-radius: 18px;
-  background: #fffdf9;
-}
-
-.kosher-poll-voters-admin__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.kosher-poll-voters-admin__head h3 {
-  margin: 0;
-}
-
-.kosher-poll-voters-admin__head p {
-  margin: 6px 0 0;
-  color: #6f685f;
-}
-
-.kosher-poll-voters-admin__stat {
-  display: grid;
-  justify-items: end;
-  gap: 4px;
-}
-
-.kosher-poll-voters-admin__stat strong {
-  font-size: 24px;
-  line-height: 1;
-}
-
-.kosher-poll-voters-admin__bar {
-  height: 10px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: #efe9e0;
-}
-
-.kosher-poll-voters-admin__bar span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #7a147a, #c248b0);
-}
-
-.kosher-poll-voters-admin__list {
-  display: grid;
-  gap: 10px;
-}
-
-.kosher-poll-voters-admin__list [hidden] {
+.kp-vote__row::-webkit-details-marker {
   display: none;
 }
 
-.kosher-poll-voters-admin__item {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: center;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: #fff;
-  border: 1px solid #f0ebe3;
-}
-
-.kosher-poll-voters-admin__item img {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  object-fit: cover;
-}
-
-.kosher-poll-voters-admin__item small,
-.kosher-poll-voters-admin__empty {
-  color: #6f685f;
-}
-
-.kosher-poll-voters-admin__email {
-  display: block;
-  margin: 2px 0;
-  color: #7a147a;
-  font-size: 12px;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.kosher-poll-voters-admin__email:hover {
-  text-decoration: underline;
-}
-
-.kosher-poll-voters-admin__pagination {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  padding-top: 4px;
-}
-
-.kosher-poll-voters-admin__pagination-status {
-  color: #6f685f;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.kosher-poll-voters-admin__pagination .button[disabled] {
-  cursor: default;
-  opacity: 0.48;
-}
-
-.kosher-poll-tour {
-  position: fixed;
-  inset: 0;
-  z-index: 100000;
-  pointer-events: none;
-}
-
-.kosher-poll-tour__shade {
-  position: absolute;
-  inset: 0;
-  background: transparent;
-  animation: kosherPollTourFade 180ms ease both;
-  pointer-events: auto;
-}
-
-.kosher-poll-tour__spotlight {
-  position: fixed;
-  top: 0;
-  left: 0;
-  border: 2px solid rgba(255, 255, 255, 0.92);
-  border-radius: 18px;
-  box-shadow:
-    0 0 0 9999px rgba(16, 10, 18, 0.58),
-    0 18px 40px rgba(0, 0, 0, 0.24),
-    0 0 34px rgba(239, 179, 202, 0.58);
-  transition: width 220ms ease, height 220ms ease, transform 220ms ease;
-  pointer-events: none;
-}
-
-.kosher-poll-tour__card {
-  position: fixed;
-  top: 0;
-  left: 0;
-  display: grid;
-  gap: 10px;
-  width: min(340px, calc(100vw - 36px));
-  padding: 20px;
-  border: 1px solid rgba(138, 35, 94, 0.16);
-  border-radius: 22px;
-  background:
-    radial-gradient(circle at top right, rgba(239, 179, 202, 0.28), transparent 34%),
-    #fff;
-  box-shadow: 0 26px 60px rgba(16, 10, 18, 0.28);
-  animation: kosherPollTourCard 240ms ease both;
-  transition: transform 220ms ease;
-  pointer-events: auto;
-}
-
-.kosher-poll-tour__card::before {
+.kp-vote__row::before {
   content: "";
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  border: inherit;
-  border-right: 0;
-  border-bottom: 0;
-  background: #fff;
-  transform: rotate(45deg);
+  width: 16px;
+  color: var(--kp-muted);
+  font: 400 16px/1 dashicons;
+  transition: transform 140ms ease;
 }
 
-.kosher-poll-tour__card[data-placement="right"]::before {
-  top: 50%;
-  left: -8px;
-  transform: translateY(-50%) rotate(-45deg);
+summary.kp-vote__row::before {
+  content: "\f345";
 }
 
-.kosher-poll-tour__card[data-placement="left"]::before {
-  top: 50%;
-  right: -8px;
-  transform: translateY(-50%) rotate(135deg);
+.kp-vote[open] > .kp-vote__row::before {
+  transform: rotate(90deg);
 }
 
-.kosher-poll-tour__card[data-placement="bottom"]::before {
-  top: -8px;
-  left: 34px;
-  transform: rotate(45deg);
+.kp-vote__row > :is(.kp-vote__count, .kp-vote__percent) {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
-.kosher-poll-tour__card[data-placement="top"]::before {
-  bottom: -8px;
-  left: 34px;
-  transform: rotate(225deg);
+.kp-vote__count {
+  color: var(--kp-muted);
 }
 
-.kosher-poll-tour__close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border: 1px solid rgba(138, 35, 94, 0.14);
-  border-radius: 50%;
-  background: #fff;
-  color: var(--poll-admin-accent-strong);
-  cursor: pointer;
-  font-size: 20px;
-  line-height: 1;
+.kp-vote__percent {
+  font-weight: 600;
 }
 
-.kosher-poll-tour__eyebrow {
-  display: inline-flex;
-  width: fit-content;
-  padding: 5px 9px;
-  border-radius: 999px;
-  background: rgba(138, 35, 94, 0.1);
-  color: var(--poll-admin-accent);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.kp-vote__people {
+  padding: 0 20px 12px 48px;
 }
 
-.kosher-poll-tour__card h3 {
-  margin: 0;
-  max-width: calc(100% - 44px);
-  padding-right: 0;
-  color: var(--poll-admin-accent-strong);
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.22;
-  letter-spacing: 0;
-}
-
-.kosher-poll-tour__card p {
-  margin: 0;
-  color: #635763;
-  font-size: 13px;
-  line-height: 1.58;
-}
-
-.kosher-poll-tour__footer {
+.kp-pages {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 4px;
+  gap: 10px;
+  padding-top: 8px;
+  color: var(--kp-muted);
 }
 
-.kosher-poll-tour__footer > span {
-  color: #756875;
-  font-size: 12px;
-  font-weight: 800;
+/* Boxes of other plugins, folded */
+.kp-extras,
+.kp-extras:empty {
+  display: contents;
 }
 
-.kosher-poll-tour__actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
+.kp-extras .postbox {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
 }
 
-@keyframes kosherPollTourFade {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
+.kp-extras .postbox > :is(.postbox-header, .hndle, .handlediv) {
+  display: none;
 }
 
-@keyframes kosherPollTourCard {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
+.kp-extras .postbox .inside {
+  display: block !important;
+  max-width: 560px;
+  margin: 0;
+  padding: 16px 20px 20px;
 }
 
-@media (max-width: 1200px) {
-  .kosher-poll-admin__canvas {
-    grid-template-columns: 1fr;
+@media (max-width: 1000px) {
+  .kp-editor__layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
   }
 
-  .kosher-poll-admin__health,
-  .kosher-poll-admin__preview {
-    position: static;
+  .kp-editor__side {
+    grid-row: auto;
+    grid-column: auto;
   }
 }
 
-@media (max-width: 782px) {
-  .kosher-poll-admin__workflow,
-  .kosher-poll-admin__hero-stats,
-  .kosher-poll-admin__row,
-  .kosher-poll-admin__preview-schedule,
-  .kosher-poll-admin-side__cards {
-    grid-template-columns: 1fr;
+@media (max-width: 600px) {
+  .kp-vote__row {
+    grid-template-columns: 16px minmax(0, 1fr) 56px 40px;
   }
 
-  .kosher-poll-admin__template-bar,
-  .kosher-poll-admin__hero-kicker,
-  .kosher-poll-admin__section-head,
-  .kosher-poll-admin__option-row,
-  .kosher-poll-voters-admin__head,
-  .kosher-poll-voters-admin__item,
-  .kosher-poll-admin__selection {
-    flex-direction: column;
-  }
-
-  .kosher-poll-admin__template-buttons {
-    justify-content: flex-start;
-  }
-
-  .kosher-poll-admin__shortcode-copy {
-    grid-template-columns: 1fr;
-  }
-
-  .kosher-poll-voters-admin__pagination {
-    justify-content: flex-start;
-    flex-wrap: wrap;
-  }
-
-  .kosher-poll-voters-admin__item {
-    grid-template-columns: 1fr;
+  .kp-vote__row > .kp-bar {
+    display: none;
   }
 }

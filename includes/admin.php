@@ -47,539 +47,312 @@ function kosher_cleanup_polls_edit_screen() {
 add_action( 'add_meta_boxes_polls', 'kosher_cleanup_polls_edit_screen', 5 );
 
 /**
- * Register poll metaboxes.
+ * Whether the current admin screen is the poll editor or the poll analytics.
  *
- * @return void
+ * @return string Either "editor", "analytics" or an empty string.
  */
-function kosher_register_poll_metaboxes() {
-	add_meta_box(
-		'kosher-poll-builder',
-		__( 'Poll Builder', 'kosher' ),
-		'kosher_render_poll_builder_metabox',
-		'polls',
-		'normal',
-		'high'
-	);
+function kosher_get_poll_screen() {
+	$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
 
-	add_meta_box(
-		'kosher-poll-analytics',
-		__( 'Analytics Studio', 'kosher' ),
-		'kosher_render_poll_analytics_metabox',
-		'polls',
-		'side',
-		'high'
-	);
+	if ( ! $screen || 'polls' !== $screen->post_type ) {
+		return '';
+	}
 
-	add_meta_box(
-		'kosher-poll-voters',
-		__( 'Vote Analytics', 'kosher' ),
-		'kosher_render_poll_voters_metabox',
-		'polls',
-		'normal',
-		'default'
-	);
+	if ( 'post' === $screen->base ) {
+		return 'editor';
+	}
+
+	return isset( $_GET['page'] ) && 'kosher-poll-analytics' === $_GET['page'] ? 'analytics' : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 }
-add_action( 'add_meta_boxes_polls', 'kosher_register_poll_metaboxes' );
 
 /**
- * Render the poll builder metabox.
+ * Mark the poll screens for the stylesheet.
+ *
+ * @param string $classes Body classes.
+ * @return string
+ */
+function kosher_add_poll_screen_body_class( $classes ) {
+	$screen = kosher_get_poll_screen();
+
+	return $screen ? $classes . ' kosher-poll-screen kosher-poll-' . $screen . '-screen' : $classes;
+}
+add_filter( 'admin_body_class', 'kosher_add_poll_screen_body_class' );
+
+/**
+ * Render the poll editor. WordPress' title field and publish controls are moved into it by
+ * polls-admin.js, so everything is saved by the normal post form.
  *
  * @param WP_Post $post Current poll post.
  * @return void
  */
-function kosher_render_poll_builder_metabox( $post ) {
-	$settings      = kosher_get_poll_settings( $post->ID );
-	$context_types = kosher_get_poll_context_types();
-	$context_post  = kosher_get_poll_context_post( $post->ID );
-	$results       = kosher_get_poll_results_bundle( $post->ID, false );
-	$state         = kosher_get_poll_state( $post->ID );
-	$analytics_url = function_exists( 'kosher_get_poll_analytics_admin_url' ) ? kosher_get_poll_analytics_admin_url( $post->ID ) : '';
-	$option_count  = count( $settings['options'] );
-	$linked_label  = $context_post instanceof WP_Post ? get_the_title( $context_post ) : __( 'No linked content yet', 'kosher' );
-	$has_title     = '' !== trim( (string) get_the_title( $post ) );
-	$check_count   = 0;
+function kosher_render_poll_editor( $post ) {
+	if ( 'polls' !== $post->post_type ) {
+		return;
+	}
 
-	$check_count += $has_title ? 1 : 0;
-	$check_count += $option_count >= 2 ? 1 : 0;
-	$check_count += ! empty( $settings['description'] ) ? 1 : 0;
-	$check_count += ( 'custom' === $settings['context_type'] || $context_post instanceof WP_Post ) ? 1 : 0;
-
-	$launch_score = (int) round( ( $check_count / 4 ) * 100 );
-	$start_label  = $settings['start'] ? wp_date( 'M j, Y g:i a', strtotime( $settings['start'] ) ) : __( 'Publish when ready', 'kosher' );
-	$end_label    = $settings['end'] ? wp_date( 'M j, Y g:i a', strtotime( $settings['end'] ) ) : __( 'No end date yet', 'kosher' );
-	$analytics_label = $analytics_url ? __( 'Open full analytics dashboard', 'kosher' ) : __( 'Save this poll to unlock its analytics dashboard.', 'kosher' );
-	$poll_shortcode = sprintf( '[kosher_poll id="%d"]', (int) $post->ID );
-	$export_url     = function_exists( 'kosher_get_poll_export_url' ) ? kosher_get_poll_export_url( $post->ID ) : '';
-	$export_disclaimer = 'closed' === $state
-		? __( 'The poll has closed. The votes of this report are final.', 'kosher' )
-		: __( 'Users can change their votes at any time while voting is open. What you are downloading is the current votes of the users.', 'kosher' );
+	$settings         = kosher_get_poll_settings( $post->ID );
+	$context_types    = kosher_get_poll_context_types();
+	$context_post     = kosher_get_poll_context_post( $post->ID );
+	$is_new           = 'auto-draft' === $post->post_status;
+	$state            = 'future' === $post->post_status ? 'scheduled' : kosher_get_poll_state( $post->ID );
+	$state_label      = 'pending' === $post->post_status ? __( 'Pending review', 'kosher' ) : kosher_get_poll_state_label( $state );
+	$poll_shortcode   = sprintf( '[kosher_poll id="%d"]', (int) $post->ID );
+	$has_descriptions = (bool) array_filter( wp_list_pluck( $settings['options'], 'description' ) );
+	$is_customized    = $settings['description'] || $settings['start'] || $settings['end'] || 'custom' !== $settings['context_type'];
 
 	wp_nonce_field( 'kosher_save_poll_builder', 'kosher_poll_builder_nonce' );
 	?>
-	<div class="kosher-poll-admin">
-		<div class="kosher-poll-admin__hero">
-			<div class="kosher-poll-admin__hero-copy">
-				<div class="kosher-poll-admin__hero-kicker">
-					<span class="kosher-poll-admin__eyebrow"><?php esc_html_e( 'Native Poll Builder', 'kosher' ); ?></span>
-					<button type="button" class="button button-secondary kosher-poll-admin__button js-kosher-start-poll-tour">
-						<?php esc_html_e( 'Guide Tour', 'kosher' ); ?>
-					</button>
-				</div>
-				<h2><?php esc_html_e( 'Build a polished community poll with a clear flow, faster setup, and live-ready answers.', 'kosher' ); ?></h2>
-				<p><?php esc_html_e( 'Use the post title as the poll question, then shape the timing, related content, and answer set from one focused workspace. Drag cards to reorder, keep the preview in sync, and jump into analytics once voting begins.', 'kosher' ); ?></p>
+	<div class="kp kp-editor">
+		<header class="kp-header">
+			<a class="kp-header__back" href="<?php echo esc_url( admin_url( 'edit.php?post_type=polls' ) ); ?>" aria-label="<?php esc_attr_e( 'Back to all polls', 'kosher' ); ?>" title="<?php esc_attr_e( 'Back to all polls', 'kosher' ); ?>"><i class="dashicons dashicons-arrow-left-alt2" aria-hidden="true"></i></a>
+			<h1 class="kp-header__title js-kosher-poll-heading"><?php echo esc_html( $is_new || '' === $post->post_title ? __( 'New poll', 'kosher' ) : get_the_title( $post ) ); ?></h1>
+			<span class="kp-badge" data-state="<?php echo esc_attr( $state ); ?>"><?php echo esc_html( $state_label ); ?></span>
+			<div class="kp-header__actions">
+				<span class="kp-header__state js-kosher-poll-state" role="status"></span>
+				<button type="button" class="kp-button js-kosher-poll-save-draft" hidden></button>
+				<button type="button" class="kp-button js-kosher-poll-publish-another" hidden></button>
+				<button type="button" class="kp-button kp-button--primary js-kosher-poll-publish" hidden></button>
+				<input type="hidden" name="kosher_poll_add_another" class="js-kosher-poll-add-another" value="" />
 			</div>
-			<div class="kosher-poll-admin__hero-actions">
-				<div class="kosher-poll-admin__hero-stats">
-					<div class="kosher-poll-admin__hero-stat">
-						<span><?php esc_html_e( 'Status', 'kosher' ); ?></span>
-						<strong class="js-kosher-poll-preview-state"><?php echo esc_html( kosher_get_poll_state_label( $state ) ); ?></strong>
+		</header>
+
+		<div class="kp-editor__layout">
+			<section class="kp-card kp-editor__compose" aria-label="<?php esc_attr_e( 'Question and answers', 'kosher' ); ?>">
+				<div class="kp-card__body">
+					<div class="kp-field">
+						<label class="kp-field__label" for="title"><?php esc_html_e( 'Question', 'kosher' ); ?></label>
+						<div class="js-kosher-poll-title-slot"></div>
 					</div>
-					<div class="kosher-poll-admin__hero-stat">
-						<span><?php esc_html_e( 'Options', 'kosher' ); ?></span>
-						<strong class="js-kosher-poll-preview-option-count"><?php echo esc_html( number_format_i18n( $option_count ) ); ?></strong>
+
+					<div class="kp-field">
+						<div class="kp-field__label">
+							<label for="kosher-poll-answers"><?php esc_html_e( 'Answers', 'kosher' ); ?></label>
+							<span class="kp-help js-kosher-poll-count" aria-live="polite"></span>
+						</div>
+						<textarea name="kosher_poll_answers" id="kosher-poll-answers" class="kp-answers js-kosher-poll-answers" rows="6" aria-describedby="kosher-poll-answers-help" placeholder="<?php echo esc_attr( __( 'Yes', 'kosher' ) . "\n" . __( 'Partial', 'kosher' ) . "\n" . __( 'No', 'kosher' ) ); ?>"><?php echo "\n" . esc_textarea( kosher_get_poll_options_text( $settings['options'] ) ); ?></textarea>
+						<p class="kp-help" id="kosher-poll-answers-help"><?php esc_html_e( 'One answer per line. Paste them all at once if you like.', 'kosher' ); ?></p>
+						<ul class="kp-notes js-kosher-poll-notes" aria-live="polite" hidden></ul>
 					</div>
-					<div class="kosher-poll-admin__hero-stat">
-						<span><?php esc_html_e( 'Votes', 'kosher' ); ?></span>
-						<strong class="js-kosher-poll-preview-total"><?php echo esc_html( number_format_i18n( $results['total'] ) ); ?></strong>
-					</div>
-					<div class="kosher-poll-admin__hero-stat kosher-poll-admin__hero-stat--score">
-						<span><?php esc_html_e( 'Launch Score', 'kosher' ); ?></span>
-						<strong><span class="js-kosher-poll-health-score"><?php echo esc_html( number_format_i18n( $launch_score ) ); ?></span>%</strong>
-					</div>
+
+					<?php if ( $has_descriptions ) : ?>
+						<label class="kp-switch">
+							<span><?php esc_html_e( 'Remove the descriptions under the answers', 'kosher' ); ?></span>
+							<input type="checkbox" role="switch" name="kosher_poll_clear_descriptions" class="js-kosher-poll-clear-descriptions" value="1" />
+						</label>
+					<?php endif; ?>
 				</div>
-				<?php if ( ! empty( $analytics_url ) ) : ?>
-					<a class="button button-secondary button-large kosher-poll-admin__button" href="<?php echo esc_url( $analytics_url ); ?>">
-						<?php esc_html_e( 'See Analytics', 'kosher' ); ?>
-					</a>
-				<?php else : ?>
-					<span class="kosher-poll-admin__hero-note"><?php esc_html_e( 'Save the poll once to open its analytics page.', 'kosher' ); ?></span>
+			</section>
+
+			<aside class="kp-editor__side">
+				<section class="kp-card" aria-label="<?php esc_attr_e( 'Preview', 'kosher' ); ?>">
+					<div class="kp-card__head">
+						<h2><?php esc_html_e( 'Preview', 'kosher' ); ?></h2>
+						<div class="kp-segments" role="group" aria-label="<?php esc_attr_e( 'Preview size', 'kosher' ); ?>">
+							<button type="button" class="js-kosher-poll-device" data-width="1280" aria-pressed="true"><?php esc_html_e( 'Desktop', 'kosher' ); ?></button>
+							<button type="button" class="js-kosher-poll-device" data-width="375" aria-pressed="false"><?php esc_html_e( 'Phone', 'kosher' ); ?></button>
+						</div>
+					</div>
+					<p class="kp-help kp-preview__error js-kosher-poll-preview-error" role="status" hidden><?php esc_html_e( 'The preview could not load. You can still save the poll.', 'kosher' ); ?></p>
+					<div class="kp-stage js-kosher-poll-stage">
+						<iframe class="js-kosher-poll-frame" src="<?php echo esc_url( kosher_get_poll_preview_url() ); ?>" title="<?php esc_attr_e( 'Poll as visitors see it', 'kosher' ); ?>" scrolling="no"></iframe>
+					</div>
+				</section>
+
+				<section class="kp-card kp-publishing" aria-label="<?php esc_attr_e( 'Publishing', 'kosher' ); ?>">
+					<div class="kp-card__head"><h2><?php esc_html_e( 'Publishing', 'kosher' ); ?></h2></div>
+					<div class="kp-card__body">
+						<?php kosher_render_poll_voting_field( $post ); ?>
+						<div class="js-kosher-poll-publish-slot"></div>
+						<div class="js-kosher-poll-trash-slot"></div>
+					</div>
+				</section>
+
+				<?php if ( ! $is_new ) : ?>
+					<section class="kp-card" aria-label="<?php esc_attr_e( 'Shortcode', 'kosher' ); ?>">
+						<div class="kp-card__head"><h2><?php esc_html_e( 'Shortcode', 'kosher' ); ?></h2></div>
+						<div class="kp-card__body">
+							<div class="kp-shortcode">
+								<code><?php echo esc_html( $poll_shortcode ); ?></code>
+								<button type="button" class="kp-button kp-button--small js-kosher-copy-poll-shortcode" data-copy-value="<?php echo esc_attr( $poll_shortcode ); ?>" data-copied="<?php esc_attr_e( 'Copied', 'kosher' ); ?>" aria-live="polite"><?php esc_html_e( 'Copy', 'kosher' ); ?></button>
+							</div>
+							<p class="kp-help"><?php esc_html_e( 'Shows this poll in any article or page.', 'kosher' ); ?></p>
+						</div>
+					</section>
 				<?php endif; ?>
-			</div>
-		</div>
+			</aside>
 
-		<div class="kosher-poll-admin__workflow">
-			<div class="kosher-poll-admin__workflow-step is-active">
-				<span>01</span>
-				<strong><?php esc_html_e( 'Frame the question', 'kosher' ); ?></strong>
-				<small><?php esc_html_e( 'Use the title and supporting copy to make the ask feel clear and editorial.', 'kosher' ); ?></small>
-			</div>
-			<div class="kosher-poll-admin__workflow-step">
-				<span>02</span>
-				<strong><?php esc_html_e( 'Shape the answers', 'kosher' ); ?></strong>
-				<small><?php esc_html_e( 'Drop in starter sets, drag to reorder, and polish each option description.', 'kosher' ); ?></small>
-			</div>
-			<div class="kosher-poll-admin__workflow-step">
-				<span>03</span>
-				<strong><?php esc_html_e( 'Watch the response', 'kosher' ); ?></strong>
-				<small><?php esc_html_e( 'Jump into the analytics studio for range comparisons, charts, and voter details.', 'kosher' ); ?></small>
-			</div>
-		</div>
-
-		<div class="kosher-poll-admin__canvas">
-			<div class="kosher-poll-admin__main">
-				<div class="kosher-poll-admin__grid">
-					<div class="kosher-poll-admin__section">
-						<h3><?php esc_html_e( 'Poll Context', 'kosher' ); ?></h3>
-						<label class="kosher-poll-admin__field">
-							<span><?php esc_html_e( 'Supporting Copy', 'kosher' ); ?></span>
-							<textarea name="_kosher_poll_description" rows="4" class="js-kosher-poll-description" placeholder="<?php esc_attr_e( 'Add a short explanation or framing sentence for this poll.', 'kosher' ); ?>"><?php echo esc_textarea( $settings['description'] ); ?></textarea>
+			<div class="kp-editor__more">
+				<details class="kp-fold"<?php echo $is_customized ? ' open' : ''; ?>>
+					<summary><strong><?php esc_html_e( 'Options', 'kosher' ); ?></strong><span><?php esc_html_e( 'Supporting text, dates, linked content, results', 'kosher' ); ?></span></summary>
+					<div class="kp-card__body">
+						<label class="kp-field">
+							<span class="kp-field__label"><?php esc_html_e( 'Supporting text', 'kosher' ); ?></span>
+							<textarea name="_kosher_poll_description" rows="2" class="js-kosher-poll-description"><?php echo "\n" . esc_textarea( $settings['description'] ); ?></textarea>
 						</label>
 
-						<div class="kosher-poll-admin__row">
-							<label class="kosher-poll-admin__field">
-								<span><?php esc_html_e( 'Starts At', 'kosher' ); ?></span>
+						<div class="kp-columns">
+							<label class="kp-field">
+								<span class="kp-field__label"><?php esc_html_e( 'Voting starts', 'kosher' ); ?></span>
 								<input type="datetime-local" name="_kosher_poll_start" class="js-kosher-poll-start" value="<?php echo esc_attr( kosher_get_poll_datetime_input_value( $settings['start'] ) ); ?>" />
 							</label>
-							<label class="kosher-poll-admin__field">
-								<span><?php esc_html_e( 'Ends At', 'kosher' ); ?></span>
+							<label class="kp-field">
+								<span class="kp-field__label"><?php esc_html_e( 'Voting ends', 'kosher' ); ?></span>
 								<input type="datetime-local" name="_kosher_poll_end" class="js-kosher-poll-end" value="<?php echo esc_attr( kosher_get_poll_datetime_input_value( $settings['end'] ) ); ?>" />
 							</label>
 						</div>
 
-						<div class="kosher-poll-admin__row">
-							<label class="kosher-poll-admin__field">
-								<span><?php esc_html_e( 'Poll Type', 'kosher' ); ?></span>
+						<div class="kp-columns">
+							<label class="kp-field">
+								<span class="kp-field__label"><?php esc_html_e( 'About', 'kosher' ); ?></span>
 								<select name="_kosher_poll_context_type" class="js-kosher-poll-context-type">
 									<?php foreach ( $context_types as $value => $label ) : ?>
 										<option value="<?php echo esc_attr( $value ); ?>" <?php selected( $settings['context_type'], $value ); ?>><?php echo esc_html( $label ); ?></option>
 									<?php endforeach; ?>
 								</select>
 							</label>
+							<div class="kp-field js-kosher-poll-context-search-wrap"<?php echo 'custom' === $settings['context_type'] ? ' hidden' : ''; ?>>
+								<label class="kp-field__label" for="kosher-poll-context-search"><?php esc_html_e( 'Linked content', 'kosher' ); ?></label>
+								<input type="hidden" name="_kosher_poll_context_post_id" class="js-kosher-poll-context-post-id" value="<?php echo esc_attr( $settings['context_post_id'] ); ?>" />
+								<input type="search" id="kosher-poll-context-search" class="js-kosher-poll-context-search" placeholder="<?php esc_attr_e( 'Search by title', 'kosher' ); ?>" value="<?php echo $context_post instanceof WP_Post ? esc_attr( get_the_title( $context_post ) ) : ''; ?>" />
+								<div class="kp-results js-kosher-poll-search-results" hidden></div>
+								<div class="kp-selection js-kosher-poll-selection"<?php echo $context_post instanceof WP_Post ? '' : ' hidden'; ?>>
+									<span><strong><?php echo $context_post instanceof WP_Post ? esc_html( get_the_title( $context_post ) ) : ''; ?></strong></span>
+									<button type="button" class="kp-link js-kosher-poll-clear-context"><?php esc_html_e( 'Clear', 'kosher' ); ?></button>
+								</div>
+							</div>
 						</div>
 
-						<label class="kosher-poll-admin__toggle">
-							<input type="checkbox" name="_kosher_poll_hide_meta_left" value="1" <?php checked( ! empty( $settings['hide_meta_left'] ) ); ?> />
-							<span class="kosher-poll-admin__switch" aria-hidden="true"></span>
-							<span class="kosher-poll-admin__toggle-copy">
-								<strong><?php esc_html_e( 'Hide option meta details', 'kosher' ); ?></strong>
-								<small><?php esc_html_e( 'Removes the avatars and vote-count label inside each option meta row, while keeping the percentage visible.', 'kosher' ); ?></small>
-							</span>
+						<label class="kp-switch">
+							<span><?php esc_html_e( 'Hide results until visitors click “See results”', 'kosher' ); ?></span>
+							<input type="checkbox" role="switch" name="_kosher_poll_hide_results_on_load" class="js-kosher-poll-hide-results" value="1" <?php checked( ! empty( $settings['hide_results_on_load'] ) ); ?> />
 						</label>
-
-						<label class="kosher-poll-admin__toggle">
-							<input type="checkbox" name="_kosher_poll_hide_results_on_load" value="1" <?php checked( ! empty( $settings['hide_results_on_load'] ) ); ?> />
-							<span class="kosher-poll-admin__switch" aria-hidden="true"></span>
-							<span class="kosher-poll-admin__toggle-copy">
-								<strong><?php esc_html_e( 'Hide results on load', 'kosher' ); ?></strong>
-								<small><?php esc_html_e( 'Hides percentages, result bars, vote counts, and avatars until visitors click the See results link.', 'kosher' ); ?></small>
-							</span>
+						<label class="kp-switch">
+							<span><?php esc_html_e( 'Show percentages only, without voter pictures and vote counts', 'kosher' ); ?></span>
+							<input type="checkbox" role="switch" name="_kosher_poll_hide_meta_left" class="js-kosher-poll-hide-meta" value="1" <?php checked( ! empty( $settings['hide_meta_left'] ) ); ?> />
 						</label>
-
-						<div class="kosher-poll-admin__field js-kosher-poll-context-search-wrap"<?php echo 'custom' === $settings['context_type'] ? ' hidden' : ''; ?>>
-							<span><?php esc_html_e( 'Linked Content', 'kosher' ); ?></span>
-							<input type="hidden" name="_kosher_poll_context_post_id" class="js-kosher-poll-context-post-id" value="<?php echo esc_attr( $settings['context_post_id'] ); ?>" />
-							<input
-								type="search"
-								class="js-kosher-poll-context-search"
-								placeholder="<?php esc_attr_e( 'Search for the related post...', 'kosher' ); ?>"
-								value="<?php echo $context_post instanceof WP_Post ? esc_attr( get_the_title( $context_post ) ) : ''; ?>"
-							/>
-							<div class="kosher-poll-admin__search-results js-kosher-poll-search-results" hidden></div>
-							<div class="kosher-poll-admin__selection js-kosher-poll-selection"<?php echo $context_post instanceof WP_Post ? '' : ' hidden'; ?>>
-								<div class="kosher-poll-admin__selection-copy">
-									<strong><?php echo esc_html( $linked_label ); ?></strong>
-									<small><?php echo $context_post instanceof WP_Post ? esc_html( ucfirst( $context_post->post_type ) ) : ''; ?></small>
-								</div>
-						<button type="button" class="button-link kosher-poll-admin__text-button js-kosher-poll-clear-context"><?php esc_html_e( 'Clear', 'kosher' ); ?></button>
-							</div>
-						</div>
 					</div>
+				</details>
 
-					<div class="kosher-poll-admin__section">
-						<div class="kosher-poll-admin__section-head">
-							<div>
-								<h3><?php esc_html_e( 'Answer Options', 'kosher' ); ?></h3>
-								<p><?php esc_html_e( 'Add at least two answer choices. Drag cards to control order and use short descriptions to make the frontend feel crisp and editorial.', 'kosher' ); ?></p>
-							</div>
-							<button type="button" class="button button-primary kosher-poll-admin__button kosher-poll-admin__button--primary js-kosher-add-poll-option"><?php esc_html_e( 'Add Option', 'kosher' ); ?></button>
-						</div>
-
-						<div class="kosher-poll-admin__template-bar">
-							<div>
-								<strong><?php esc_html_e( 'Quick Start Sets', 'kosher' ); ?></strong>
-								<p><?php esc_html_e( 'Seed the builder with a ready-made answer pattern, then fine tune it with drag and drop.', 'kosher' ); ?></p>
-							</div>
-							<div class="kosher-poll-admin__template-buttons">
-								<button type="button" class="button kosher-poll-admin__button js-kosher-poll-template" data-template="yes_no"><?php esc_html_e( 'Yes / No', 'kosher' ); ?></button>
-								<button type="button" class="button kosher-poll-admin__button js-kosher-poll-template" data-template="three_way"><?php esc_html_e( '3 Choices', 'kosher' ); ?></button>
-								<button type="button" class="button kosher-poll-admin__button js-kosher-poll-template" data-template="sentiment"><?php esc_html_e( 'Sentiment', 'kosher' ); ?></button>
-							</div>
-						</div>
-
-						<div class="kosher-poll-admin__interaction-note">
-							<strong><?php esc_html_e( 'Interactive Builder', 'kosher' ); ?></strong>
-							<span><?php esc_html_e( 'Drag cards to reorder, duplicate a strong answer, and keep the live preview synced as you type.', 'kosher' ); ?></span>
-						</div>
-
-						<input type="hidden" name="_kosher_poll_options" id="kosher-poll-options-field" value="<?php echo esc_attr( wp_json_encode( $settings['options'] ) ); ?>" />
-						<div class="kosher-poll-admin__options js-kosher-poll-options-list"></div>
-
-						<script type="text/template" id="tmpl-kosher-poll-option-row">
-							<div class="kosher-poll-admin__option" data-option-index="{{ data.index }}" data-option-id="{{ data.id }}">
-								<div class="kosher-poll-admin__option-top">
-									<div class="kosher-poll-admin__option-top-left">
-										<button type="button" class="kosher-poll-admin__drag" aria-label="<?php esc_attr_e( 'Reorder option', 'kosher' ); ?>">
-											<span></span><span></span><span></span><span></span>
-										</button>
-										<span class="kosher-poll-admin__option-order"><?php esc_html_e( 'Option', 'kosher' ); ?> {{ data.order }}</span>
-										<div class="kosher-poll-admin__reorder-buttons">
-											<button type="button" class="button-link kosher-poll-admin__text-button js-kosher-move-poll-option-up" aria-label="<?php esc_attr_e( 'Move option up', 'kosher' ); ?>"><?php esc_html_e( 'Up', 'kosher' ); ?></button>
-											<button type="button" class="button-link kosher-poll-admin__text-button js-kosher-move-poll-option-down" aria-label="<?php esc_attr_e( 'Move option down', 'kosher' ); ?>"><?php esc_html_e( 'Down', 'kosher' ); ?></button>
-										</div>
-									</div>
-									<div class="kosher-poll-admin__option-stats">
-										<small>{{ data.votesLabel }}</small>
-										<strong>{{ data.percent }}%</strong>
-									</div>
-								</div>
-								<div class="kosher-poll-admin__option-row">
-									<label class="kosher-poll-admin__field">
-										<span><?php esc_html_e( 'Label', 'kosher' ); ?></span>
-										<input type="text" class="js-kosher-poll-option-label" value="{{ data.label }}" placeholder="<?php esc_attr_e( 'Example: Absolutely, it is my go-to.', 'kosher' ); ?>" />
-									</label>
-									<div class="kosher-poll-admin__option-actions">
-										<button type="button" class="button-link kosher-poll-admin__text-button js-kosher-duplicate-poll-option"><?php esc_html_e( 'Duplicate', 'kosher' ); ?></button>
-										<button type="button" class="button-link-delete kosher-poll-admin__text-button kosher-poll-admin__text-button--danger js-kosher-remove-poll-option"><?php esc_html_e( 'Remove', 'kosher' ); ?></button>
-									</div>
-								</div>
-								<label class="kosher-poll-admin__field">
-									<span><?php esc_html_e( 'Optional Description', 'kosher' ); ?></span>
-									<textarea class="js-kosher-poll-option-description" rows="3" placeholder="<?php esc_attr_e( 'Add supporting context for this answer choice.', 'kosher' ); ?>">{{ data.description }}</textarea>
-								</label>
-								<div class="kosher-poll-admin__option-meter">
-									<span style="width: {{ data.percent }}%;"></span>
-								</div>
-							</div>
-						</script>
-					</div>
-				</div>
-			</div>
-
-			<aside class="kosher-poll-admin__rail">
-				<section class="kosher-poll-admin__health">
-					<div class="kosher-poll-admin__health-score">
-						<div>
-							<span class="kosher-poll-admin__eyebrow"><?php esc_html_e( 'Builder Health', 'kosher' ); ?></span>
-							<strong><span class="js-kosher-poll-health-score"><?php echo esc_html( number_format_i18n( $launch_score ) ); ?></span>% <?php esc_html_e( 'launch-ready', 'kosher' ); ?></strong>
-						</div>
-						<p class="js-kosher-poll-health-summary"><?php echo esc_html( $launch_score >= 100 ? __( 'The poll is ready for publishing and analytics tracking.', 'kosher' ) : __( 'A few details still need polishing before this poll feels complete.', 'kosher' ) ); ?></p>
-					</div>
-					<div class="kosher-poll-admin__health-meter">
-						<span class="js-kosher-poll-health-meter" style="width: <?php echo esc_attr( $launch_score ); ?>%;"></span>
-					</div>
-				</section>
-
-				<section class="kosher-poll-admin__preview">
-					<div class="kosher-poll-admin__preview-head">
-						<span class="kosher-poll-admin__eyebrow"><?php esc_html_e( 'Live Preview', 'kosher' ); ?></span>
-						<strong><?php esc_html_e( 'How the poll is shaping up', 'kosher' ); ?></strong>
-					</div>
-					<div class="kosher-poll-admin__preview-card">
-						<div class="kosher-poll-admin__preview-card-head">
-							<span class="kosher-poll-admin__preview-state-pill js-kosher-poll-preview-state"><?php echo esc_html( kosher_get_poll_state_label( $state ) ); ?></span>
-							<span class="kosher-poll-admin__preview-total-pill"><strong class="js-kosher-poll-preview-total"><?php echo esc_html( number_format_i18n( $results['total'] ) ); ?></strong> <?php esc_html_e( 'votes', 'kosher' ); ?></span>
-						</div>
-						<h4 class="js-kosher-poll-preview-title"><?php echo esc_html( get_the_title( $post ) ? get_the_title( $post ) : __( 'Untitled poll question', 'kosher' ) ); ?></h4>
-						<p class="js-kosher-poll-preview-description"><?php echo esc_html( $settings['description'] ? $settings['description'] : __( 'Add supporting copy so voters understand what the poll is asking.', 'kosher' ) ); ?></p>
-						<div class="kosher-poll-admin__preview-schedule">
-							<div>
-								<span><?php esc_html_e( 'Starts', 'kosher' ); ?></span>
-								<strong class="js-kosher-poll-preview-start"><?php echo esc_html( $start_label ); ?></strong>
-							</div>
-							<div>
-								<span><?php esc_html_e( 'Ends', 'kosher' ); ?></span>
-								<strong class="js-kosher-poll-preview-end"><?php echo esc_html( $end_label ); ?></strong>
-							</div>
-						</div>
-						<div class="kosher-poll-admin__preview-context">
-							<span><?php esc_html_e( 'Linked context', 'kosher' ); ?></span>
-							<strong class="js-kosher-poll-preview-context"><?php echo esc_html( $linked_label ); ?></strong>
-						</div>
-						<div class="kosher-poll-admin__preview-options js-kosher-poll-preview-options"></div>
-					</div>
-				</section>
-
-				<section class="kosher-poll-admin__analytics-card">
-					<div class="kosher-poll-admin__analytics-card-head">
-						<span class="kosher-poll-admin__eyebrow"><?php esc_html_e( 'Analytics Studio', 'kosher' ); ?></span>
-						<strong><?php esc_html_e( 'See Analytics', 'kosher' ); ?></strong>
-					</div>
-					<p><?php echo esc_html( $analytics_label ); ?></p>
-					<?php if ( ! empty( $analytics_url ) ) : ?>
-						<a class="button button-primary button-large kosher-poll-admin__button kosher-poll-admin__button--primary" href="<?php echo esc_url( $analytics_url ); ?>"><?php esc_html_e( 'See Analytics', 'kosher' ); ?></a>
-					<?php else : ?>
-						<span class="kosher-poll-admin__analytics-card-note"><?php esc_html_e( 'Publish or update the poll first, then the dedicated dashboard link will appear here.', 'kosher' ); ?></span>
-					<?php endif; ?>
-				</section>
-
-				<section class="kosher-poll-admin__embed-card">
-					<div class="kosher-poll-admin__embed-card-head">
-						<span class="kosher-poll-admin__eyebrow"><?php esc_html_e( 'Embed & Export', 'kosher' ); ?></span>
-						<strong><?php esc_html_e( 'Use one poll anywhere', 'kosher' ); ?></strong>
-					</div>
-					<p><?php esc_html_e( 'Paste this shortcode into any editor area to render this exact poll. Export gives admins totals and voter emails in one spreadsheet-ready CSV.', 'kosher' ); ?></p>
-					<div class="kosher-poll-admin__shortcode-copy">
-						<div class="kosher-poll-admin__shortcode-field">
-							<span><?php esc_html_e( 'Single Poll Shortcode', 'kosher' ); ?></span>
-							<code class="js-kosher-poll-shortcode-value"><?php echo esc_html( $poll_shortcode ); ?></code>
-						</div>
-						<button type="button" class="button button-secondary kosher-poll-admin__button js-kosher-copy-poll-shortcode" data-copy-value="<?php echo esc_attr( $poll_shortcode ); ?>">
-							<?php esc_html_e( 'Copy', 'kosher' ); ?>
-						</button>
-					</div>
-					<div class="kosher-poll-admin__copy-alert js-kosher-poll-copy-alert" role="status" aria-live="polite" hidden><?php esc_html_e( 'Copied.', 'kosher' ); ?></div>
-					<p class="kosher-poll-admin__export-disclaimer"><?php echo esc_html( $export_disclaimer ); ?></p>
-					<?php if ( ! empty( $export_url ) ) : ?>
-						<a class="button button-secondary button-large kosher-poll-admin__button js-kosher-poll-export-votes" href="<?php echo esc_url( $export_url ); ?>">
-							<?php esc_html_e( 'Export Votes CSV', 'kosher' ); ?>
-						</a>
-					<?php endif; ?>
-				</section>
-
-				<section class="kosher-poll-admin__guide">
-					<div class="kosher-poll-admin__guide-card">
-						<h4><?php esc_html_e( 'Launch Checklist', 'kosher' ); ?></h4>
-						<ul class="kosher-poll-admin__guide-list">
-							<li class="js-kosher-poll-check-options"><?php esc_html_e( 'At least two options are needed to publish with confidence.', 'kosher' ); ?></li>
-							<li class="js-kosher-poll-check-title"><?php esc_html_e( 'Keep the title sharp so it reads cleanly as the question.', 'kosher' ); ?></li>
-							<li class="js-kosher-poll-check-description"><?php esc_html_e( 'Add supporting copy so the audience knows the intent behind the vote.', 'kosher' ); ?></li>
-							<li class="js-kosher-poll-check-context"><?php esc_html_e( 'Use linked content or keep it custom, but make the poll feel intentionally placed.', 'kosher' ); ?></li>
-							<li><?php esc_html_e( 'Link a recipe, article, or episode when the poll is tied to content.', 'kosher' ); ?></li>
-						</ul>
-					</div>
-				</section>
-			</aside>
-		</div>
-	</div>
-	<?php
-}
-
-/**
- * Render the poll analytics metabox.
- *
- * @param WP_Post $post Current poll post.
- * @return void
- */
-function kosher_render_poll_analytics_metabox( $post ) {
-	$results      = kosher_get_poll_results_bundle( $post->ID );
-	$settings     = kosher_get_poll_settings( $post->ID );
-	$state        = kosher_get_poll_state( $post->ID );
-	$context_post = kosher_get_poll_context_post( $post->ID );
-	$analytics_url = function_exists( 'kosher_get_poll_analytics_admin_url' ) ? kosher_get_poll_analytics_admin_url( $post->ID ) : '';
-	$leading_option = '';
-
-	if ( ! empty( $settings['options'] ) ) {
-		$option_counts = array();
-
-		foreach ( $settings['options'] as $option ) {
-			$option_counts[ $option['id'] ] = isset( $results['counts'][ $option['id'] ] ) ? (int) $results['counts'][ $option['id'] ] : 0;
-		}
-
-		arsort( $option_counts );
-		$leading_id = (string) key( $option_counts );
-
-		foreach ( $settings['options'] as $option ) {
-			if ( $option['id'] === $leading_id && ! empty( $option_counts[ $leading_id ] ) ) {
-				$leading_option = $option['label'];
-				break;
-			}
-		}
-	}
-	?>
-	<div class="kosher-poll-admin-side">
-		<div class="kosher-poll-admin-side__launch">
-			<span class="kosher-poll-admin-side__eyebrow"><?php esc_html_e( 'Analytics Dashboard', 'kosher' ); ?></span>
-			<h4><?php esc_html_e( 'See Analytics', 'kosher' ); ?></h4>
-			<p><?php esc_html_e( 'Open the GA-style dashboard for vote momentum, answer performance, range comparisons, and voter activity.', 'kosher' ); ?></p>
-			<?php if ( ! empty( $analytics_url ) ) : ?>
-				<a class="button button-primary button-large kosher-poll-admin__button kosher-poll-admin__button--primary" href="<?php echo esc_url( $analytics_url ); ?>">
-					<?php esc_html_e( 'See Analytics', 'kosher' ); ?>
-				</a>
-			<?php else : ?>
-				<p class="kosher-poll-admin-side__empty-note"><?php esc_html_e( 'Save the poll first so WordPress can attach a dedicated analytics page to it.', 'kosher' ); ?></p>
-			<?php endif; ?>
-		</div>
-
-		<div class="kosher-poll-admin-side__cards">
-			<div class="kosher-poll-admin-side__card">
-				<span><?php esc_html_e( 'Status', 'kosher' ); ?></span>
-				<strong><?php echo esc_html( kosher_get_poll_state_label( $state ) ); ?></strong>
-			</div>
-			<div class="kosher-poll-admin-side__card">
-				<span><?php esc_html_e( 'Votes', 'kosher' ); ?></span>
-				<strong><?php echo esc_html( number_format_i18n( $results['total'] ) ); ?></strong>
-			</div>
-		</div>
-
-		<div class="kosher-poll-admin-side__signal">
-			<span><?php esc_html_e( 'Strongest Signal', 'kosher' ); ?></span>
-			<strong><?php echo esc_html( $leading_option ? $leading_option : __( 'No option is leading yet', 'kosher' ) ); ?></strong>
-			<small><?php echo esc_html( $results['total'] ? __( 'The separate analytics page compares this against previous ranges and activity spikes.', 'kosher' ) : __( 'Once votes begin arriving, the leading option and trend analysis will surface here.', 'kosher' ) ); ?></small>
-		</div>
-
-		<?php if ( $context_post instanceof WP_Post ) : ?>
-			<div class="kosher-poll-admin-side__linked">
-				<span><?php esc_html_e( 'Linked Content', 'kosher' ); ?></span>
-				<a href="<?php echo esc_url( get_edit_post_link( $context_post->ID ) ); ?>"><?php echo esc_html( get_the_title( $context_post ) ); ?></a>
-			</div>
-		<?php endif; ?>
-
-		<?php if ( ! empty( $settings['options'] ) ) : ?>
-			<div class="kosher-poll-admin-side__breakdown">
-				<h4><?php esc_html_e( 'Vote Breakdown', 'kosher' ); ?></h4>
-				<?php foreach ( $settings['options'] as $option ) : ?>
-					<?php
-					$count   = isset( $results['counts'][ $option['id'] ] ) ? (int) $results['counts'][ $option['id'] ] : 0;
-					$percent = ! empty( $results['total'] ) ? round( ( $count / $results['total'] ) * 100 ) : 0;
-					?>
-					<div class="kosher-poll-admin-side__option">
-						<div class="kosher-poll-admin-side__option-head">
-							<strong><?php echo esc_html( $option['label'] ); ?></strong>
-							<span><?php echo esc_html( $percent ); ?>%</span>
-						</div>
-						<div class="kosher-poll-admin-side__option-bar"><span style="width: <?php echo esc_attr( $percent ); ?>%;"></span></div>
-						<small><?php echo esc_html( sprintf( _n( '%s vote', '%s votes', $count, 'kosher' ), number_format_i18n( $count ) ) ); ?></small>
-					</div>
-				<?php endforeach; ?>
-			</div>
-		<?php endif; ?>
-	</div>
-	<?php
-}
-
-/**
- * Render the detailed voter analytics metabox.
- *
- * @param WP_Post $post Current poll post.
- * @return void
- */
-function kosher_render_poll_voters_metabox( $post ) {
-	$settings = kosher_get_poll_settings( $post->ID );
-	$results  = kosher_get_poll_results_bundle( $post->ID );
-	?>
-	<div class="kosher-poll-voters-admin">
-		<?php if ( empty( $settings['options'] ) ) : ?>
-			<p><?php esc_html_e( 'Add answer options to start collecting vote analytics.', 'kosher' ); ?></p>
-		<?php else : ?>
-			<?php foreach ( $settings['options'] as $option ) : ?>
 				<?php
-				$count   = isset( $results['counts'][ $option['id'] ] ) ? (int) $results['counts'][ $option['id'] ] : 0;
-				$percent = ! empty( $results['total'] ) ? round( ( $count / $results['total'] ) * 100 ) : 0;
-				$voters  = isset( $results['voters'][ $option['id'] ] ) ? $results['voters'][ $option['id'] ] : array();
+				// A new poll has no votes to show.
+				if ( ! $is_new ) {
+					kosher_render_poll_votes_card( $post, $settings );
+				}
 				?>
-				<section class="kosher-poll-voters-admin__group">
-					<div class="kosher-poll-voters-admin__head">
-						<div>
-							<h3><?php echo esc_html( $option['label'] ); ?></h3>
-							<?php if ( ! empty( $option['description'] ) ) : ?>
-								<p><?php echo esc_html( $option['description'] ); ?></p>
-							<?php endif; ?>
-						</div>
-						<div class="kosher-poll-voters-admin__stat">
-							<strong><?php echo esc_html( number_format_i18n( $count ) ); ?></strong>
-							<span><?php echo esc_html( $percent ); ?>%</span>
-						</div>
-					</div>
+				<div class="kp-extras js-kosher-poll-extras"></div>
+			</div>
+		</div>
+	</div>
+	<?php
+}
+add_action( 'edit_form_top', 'kosher_render_poll_editor' );
 
-					<div class="kosher-poll-voters-admin__bar"><span style="width: <?php echo esc_attr( $percent ); ?>%;"></span></div>
+/**
+ * Render the votes of each answer, with the voters folded under it.
+ *
+ * @param WP_Post              $post     Current poll post.
+ * @param array<string, mixed> $settings Poll settings.
+ * @return void
+ */
+function kosher_render_poll_votes_card( $post, $settings ) {
+	$results = kosher_get_poll_results_bundle( $post->ID );
+	?>
+	<section class="kp-card" aria-label="<?php esc_attr_e( 'Votes', 'kosher' ); ?>">
+		<div class="kp-card__head">
+			<h2><?php esc_html_e( 'Votes', 'kosher' ); ?></h2>
+			<span class="kp-count"><?php echo esc_html( number_format_i18n( $results['total'] ) ); ?></span>
+			<div class="kp-card__tools">
+				<a href="<?php echo esc_url( kosher_get_poll_analytics_admin_url( $post->ID ) ); ?>"><?php esc_html_e( 'Analytics', 'kosher' ); ?></a>
+				<a href="<?php echo esc_url( kosher_get_poll_export_url( $post->ID ) ); ?>" title="<?php echo esc_attr( kosher_get_poll_export_note( $post->ID ) ); ?>"><?php esc_html_e( 'Export CSV', 'kosher' ); ?></a>
+			</div>
+		</div>
+		<div class="kp-votes">
+			<?php
+			foreach ( $settings['options'] as $option ) :
+				$count   = isset( $results['counts'][ $option['id'] ] ) ? (int) $results['counts'][ $option['id'] ] : 0;
+				$percent = $count ? max( 1, (int) round( ( $count / $results['total'] ) * 100 ) ) : 0;
+				$voters  = isset( $results['voters'][ $option['id'] ] ) ? $results['voters'][ $option['id'] ] : array();
+				$row     = sprintf(
+					'<span>%1$s</span><span class="kp-bar" aria-hidden="true"><span style="width:%2$d%%"></span></span><span class="kp-vote__count">%3$s</span><span class="kp-vote__percent">%2$d%%</span>',
+					esc_html( $option['label'] ),
+					$percent,
+					/* translators: %s: number of votes. */
+					esc_html( sprintf( _n( '%s vote', '%s votes', $count, 'kosher' ), number_format_i18n( $count ) ) )
+				);
 
-					<?php if ( ! empty( $voters ) ) : ?>
-						<div class="kosher-poll-voters-admin__list js-kosher-poll-voters-list" data-page-size="20">
-							<?php foreach ( $voters as $index => $voter ) : ?>
-								<div class="kosher-poll-voters-admin__item js-kosher-poll-voter-item" data-voter-index="<?php echo esc_attr( $index ); ?>">
-									<?php if ( ! empty( $voter['avatar'] ) ) : ?>
-										<img src="<?php echo esc_url( $voter['avatar'] ); ?>" alt="<?php echo esc_attr( $voter['name'] ); ?>" loading="lazy" />
-									<?php endif; ?>
-									<div>
-										<strong><?php echo esc_html( $voter['name'] ); ?></strong>
-										<?php if ( ! empty( $voter['email'] ) ) : ?>
-											<a class="kosher-poll-voters-admin__email" href="mailto:<?php echo esc_attr( $voter['email'] ); ?>"><?php echo esc_html( $voter['email'] ); ?></a>
-										<?php endif; ?>
-										<?php if ( ! empty( $voter['voted_at'] ) ) : ?>
-											<small><?php echo esc_html( $voter['voted_at'] ); ?></small>
-										<?php endif; ?>
-									</div>
-									<?php if ( ! empty( $voter['profile'] ) ) : ?>
-										<a href="<?php echo esc_url( $voter['profile'] ); ?>" target="_blank" rel="noreferrer"><?php esc_html_e( 'View profile', 'kosher' ); ?></a>
-									<?php endif; ?>
-								</div>
-							<?php endforeach; ?>
-						</div>
+				// phpcs:disable WordPress.Security.EscapeOutput.OutputNotEscaped -- $row is escaped above.
+				if ( ! $voters ) {
+					echo '<div class="kp-vote"><div class="kp-vote__row">' . $row . '</div></div>';
+					continue;
+				}
+				?>
+				<details class="kp-vote js-kosher-poll-voters" data-page-size="20">
+					<summary class="kp-vote__row"><?php echo $row; ?></summary>
+					<?php // phpcs:enable WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+					<div class="kp-vote__people">
+						<?php foreach ( $voters as $voter ) : ?>
+							<?php kosher_render_poll_person( $voter ); ?>
+						<?php endforeach; ?>
 						<?php if ( count( $voters ) > 20 ) : ?>
-							<nav class="kosher-poll-voters-admin__pagination js-kosher-poll-voters-pagination" aria-label="<?php echo esc_attr( sprintf( __( '%s voters navigation', 'kosher' ), $option['label'] ) ); ?>">
-								<button type="button" class="button kosher-poll-admin__button js-kosher-poll-voters-prev"><?php esc_html_e( 'Previous', 'kosher' ); ?></button>
-								<span class="kosher-poll-voters-admin__pagination-status js-kosher-poll-voters-status"></span>
-								<button type="button" class="button kosher-poll-admin__button js-kosher-poll-voters-next"><?php esc_html_e( 'Next', 'kosher' ); ?></button>
+							<nav class="kp-pages" aria-label="<?php echo esc_attr( sprintf( __( '%s voters navigation', 'kosher' ), $option['label'] ) ); ?>">
+								<button type="button" class="kp-button kp-button--small js-kosher-poll-voters-prev"><?php esc_html_e( 'Previous', 'kosher' ); ?></button>
+								<span class="js-kosher-poll-voters-status"></span>
+								<button type="button" class="kp-button kp-button--small js-kosher-poll-voters-next"><?php esc_html_e( 'Next', 'kosher' ); ?></button>
 							</nav>
 						<?php endif; ?>
-					<?php else : ?>
-						<p class="kosher-poll-voters-admin__empty"><?php esc_html_e( 'Nobody has voted for this option yet.', 'kosher' ); ?></p>
-					<?php endif; ?>
-				</section>
+					</div>
+				</details>
 			<?php endforeach; ?>
+			<?php if ( empty( $settings['options'] ) ) : ?>
+				<div class="kp-vote"><div class="kp-vote__row"><span class="kp-empty"><?php esc_html_e( 'Add answers to collect votes.', 'kosher' ); ?></span></div></div>
+			<?php endif; ?>
+		</div>
+	</section>
+	<?php
+}
+
+/**
+ * Render one voter.
+ *
+ * @param array<string, mixed> $voter  Voter row.
+ * @param string               $answer Answer they chose, when the list mixes answers.
+ * @return void
+ */
+function kosher_render_poll_person( $voter, $answer = '' ) {
+	?>
+	<div class="kp-person js-kosher-poll-voter-item">
+		<?php if ( ! empty( $voter['avatar'] ) ) : ?>
+			<img src="<?php echo esc_url( $voter['avatar'] ); ?>" alt="" loading="lazy" />
+		<?php else : ?>
+			<span></span>
 		<?php endif; ?>
+		<div>
+			<strong><?php echo esc_html( $voter['name'] ); ?></strong>
+			<?php if ( ! empty( $voter['email'] ) ) : ?>
+				<a href="mailto:<?php echo esc_attr( $voter['email'] ); ?>"><?php echo esc_html( $voter['email'] ); ?></a>
+			<?php endif; ?>
+		</div>
+		<div class="kp-person__meta">
+			<?php echo $answer ? esc_html( $answer ) . '<br>' : ''; ?>
+			<?php echo esc_html( $voter['voted_at'] ); ?>
+			<?php if ( ! empty( $voter['profile'] ) ) : ?>
+				<a href="<?php echo esc_url( $voter['profile'] ); ?>" target="_blank" rel="noreferrer"><?php esc_html_e( 'View profile', 'kosher' ); ?></a>
+			<?php endif; ?>
+		</div>
 	</div>
 	<?php
+}
+
+/**
+ * Say how final an export is.
+ *
+ * @param int $poll_id Poll ID.
+ * @return string
+ */
+function kosher_get_poll_export_note( $poll_id ) {
+	return 'closed' === kosher_get_poll_state( $poll_id )
+		? __( 'The poll has closed. The votes of this report are final.', 'kosher' )
+		: __( 'Users can change their votes while voting is open. This downloads the votes as they are now.', 'kosher' );
 }
 
 /**
@@ -614,7 +387,6 @@ function kosher_save_poll_builder( $post_id, $post ) {
 	$context_id   = isset( $_POST['_kosher_poll_context_post_id'] ) ? absint( $_POST['_kosher_poll_context_post_id'] ) : 0;
 	$hide_meta_left       = ! empty( $_POST['_kosher_poll_hide_meta_left'] ) ? '1' : '';
 	$hide_results_on_load = ! empty( $_POST['_kosher_poll_hide_results_on_load'] ) ? '1' : '';
-	$options              = isset( $_POST['_kosher_poll_options'] ) ? kosher_sanitize_poll_options( wp_unslash( $_POST['_kosher_poll_options'] ) ) : array();
 
 	if ( ! isset( kosher_get_poll_context_types()[ $context_type ] ) ) {
 		$context_type = 'custom';
@@ -631,9 +403,84 @@ function kosher_save_poll_builder( $post_id, $post ) {
 	update_post_meta( $post_id, $keys['context_post_id'], $context_id );
 	update_post_meta( $post_id, $keys['hide_meta_left'], $hide_meta_left );
 	update_post_meta( $post_id, $keys['hide_results_on_load'], $hide_results_on_load );
-	update_post_meta( $post_id, $keys['options'], $options );
+
+	if ( isset( $_POST['kosher_poll_answers'] ) && is_string( $_POST['kosher_poll_answers'] ) ) {
+		$options = kosher_get_poll_options_from_text( wp_unslash( $_POST['kosher_poll_answers'] ), kosher_get_poll_settings( $post_id )['options'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+
+		if ( ! empty( $_POST['kosher_poll_clear_descriptions'] ) ) {
+			$options = kosher_clear_poll_option_descriptions( $options );
+		}
+
+		update_post_meta( $post_id, $keys['options'], wp_slash( $options ) );
+	}
 }
 add_action( 'save_post_polls', 'kosher_save_poll_builder', 10, 2 );
+
+/**
+ * Remove the description of every option.
+ *
+ * @param array<int, array<string, string>> $options Poll options.
+ * @return array<int, array<string, string>>
+ */
+function kosher_clear_poll_option_descriptions( $options ) {
+	foreach ( $options as $index => $option ) {
+		$options[ $index ]['description'] = '';
+	}
+
+	return $options;
+}
+
+/**
+ * After "Publish & add another", open a new empty poll.
+ *
+ * @param string $location Redirect address.
+ * @param int    $post_id  Saved post ID.
+ * @return string
+ */
+function kosher_redirect_to_new_poll( $location, $post_id ) {
+	if ( 'polls' !== get_post_type( $post_id ) || empty( $_POST['kosher_poll_add_another'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		return $location;
+	}
+
+	return add_query_arg( 'kosher_poll_added', (int) $post_id, admin_url( 'post-new.php?post_type=polls' ) );
+}
+add_filter( 'redirect_post_location', 'kosher_redirect_to_new_poll', 10, 2 );
+
+/**
+ * On the new poll screen, confirm the poll that was just saved.
+ *
+ * @return void
+ */
+function kosher_show_poll_added_notice() {
+	$screen = get_current_screen();
+	$poll   = isset( $_GET['kosher_poll_added'] ) ? get_post( absint( $_GET['kosher_poll_added'] ) ) : null; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+	if ( ! $screen || 'polls' !== $screen->id || 'add' !== $screen->action || ! $poll instanceof WP_Post || 'polls' !== $poll->post_type || ! current_user_can( 'edit_post', $poll->ID ) ) {
+		return;
+	}
+
+	printf(
+		'<div class="notice notice-success is-dismissible kosher-poll-notice"><p>%s <a href="%s">%s</a> <code>%s</code></p></div>',
+		/* translators: 1: poll question, 2: post status such as Published. */
+		esc_html( sprintf( __( '“%1$s” was saved (%2$s).', 'kosher' ), wp_specialchars_decode( $poll->post_title ), get_post_status_object( $poll->post_status )->label ) ),
+		esc_url( get_edit_post_link( $poll->ID, 'raw' ) ),
+		esc_html__( 'Edit it', 'kosher' ),
+		esc_html( sprintf( '[kosher_poll id="%d"]', $poll->ID ) )
+	);
+}
+add_action( 'admin_notices', 'kosher_show_poll_added_notice' );
+
+/**
+ * The title is the poll question.
+ *
+ * @param string  $text Placeholder.
+ * @param WP_Post $post Current post.
+ * @return string
+ */
+function kosher_set_poll_title_placeholder( $text, $post ) {
+	return 'polls' === $post->post_type ? __( 'Type the poll question', 'kosher' ) : $text;
+}
+add_filter( 'enter_title_here', 'kosher_set_poll_title_placeholder', 10, 2 );
 
 /**
  * Search related posts for the poll builder.
@@ -672,7 +519,7 @@ function kosher_ajax_search_poll_context_posts() {
 		static function ( $item ) {
 			return array(
 				'id'     => (int) $item->ID,
-				'title'  => get_the_title( $item ),
+				'title'  => html_entity_decode( get_the_title( $item ), ENT_QUOTES, 'UTF-8' ),
 				'status' => ucfirst( $item->post_status ),
 			);
 		},
@@ -684,22 +531,36 @@ function kosher_ajax_search_poll_context_posts() {
 add_action( 'wp_ajax_kosher_search_poll_context_posts', 'kosher_ajax_search_poll_context_posts' );
 
 /**
- * Mark the current user's poll builder tour as seen.
+ * Enqueue what the poll editor and the poll analytics share.
  *
  * @return void
  */
-function kosher_ajax_mark_poll_tour_seen() {
-	check_ajax_referer( 'kosher_poll_admin', 'nonce' );
+function kosher_enqueue_poll_ui() {
+	wp_enqueue_style(
+		'kosher-polls-ui',
+		KOSHER_POLLS_PLUGIN_URL . 'assets/css/polls-ui.css',
+		array( 'dashicons' ),
+		filemtime( KOSHER_POLLS_PLUGIN_DIR . 'assets/css/polls-ui.css' )
+	);
 
-	if ( ! current_user_can( 'edit_posts' ) ) {
-		wp_send_json_error( array(), 403 );
-	}
+	wp_enqueue_script(
+		'kosher-polls-ui',
+		KOSHER_POLLS_PLUGIN_URL . 'assets/js/polls-ui.js',
+		array( 'jquery', 'common' ),
+		filemtime( KOSHER_POLLS_PLUGIN_DIR . 'assets/js/polls-ui.js' ),
+		true
+	);
 
-	update_user_meta( get_current_user_id(), 'kosher_poll_builder_tour_seen', '1' );
-
-	wp_send_json_success();
+	wp_localize_script(
+		'kosher-polls-ui',
+		'kosherPollUi',
+		array(
+			'oneMessage' => __( '1 site message', 'kosher' ),
+			/* translators: %d: number of messages. */
+			'messages'   => __( '%d site messages', 'kosher' ),
+		)
+	);
 }
-add_action( 'wp_ajax_kosher_mark_poll_tour_seen', 'kosher_ajax_mark_poll_tour_seen' );
 
 /**
  * Enqueue poll builder assets.
@@ -718,43 +579,24 @@ function kosher_enqueue_poll_admin_assets( $hook_suffix ) {
 		return;
 	}
 
+	kosher_enqueue_poll_ui();
+
 	wp_enqueue_style(
 		'kosher-polls-admin',
 		KOSHER_POLLS_PLUGIN_URL . 'assets/css/polls-admin.css',
-		array(),
+		array( 'kosher-polls-ui' ),
 		filemtime( KOSHER_POLLS_PLUGIN_DIR . 'assets/css/polls-admin.css' )
 	);
 
 	wp_enqueue_script(
 		'kosher-polls-admin',
 		KOSHER_POLLS_PLUGIN_URL . 'assets/js/polls-admin.js',
-		array( 'jquery', 'jquery-ui-sortable', 'wp-util' ),
+		array( 'kosher-polls-ui', 'post' ),
 		filemtime( KOSHER_POLLS_PLUGIN_DIR . 'assets/js/polls-admin.js' ),
 		true
 	);
 
-	$post_id      = isset( $_GET['post'] ) ? absint( wp_unslash( $_GET['post'] ) ) : 0;
-	$results      = $post_id ? kosher_get_poll_results_bundle( $post_id, false ) : array(
-		'counts' => array(),
-		'total'  => 0,
-	);
-	$settings     = $post_id ? kosher_get_poll_settings( $post_id ) : array(
-		'options' => array(),
-	);
-	$option_stats = array();
-
-	if ( ! empty( $settings['options'] ) ) {
-		foreach ( $settings['options'] as $option ) {
-			$count         = isset( $results['counts'][ $option['id'] ] ) ? (int) $results['counts'][ $option['id'] ] : 0;
-			$exact_percent = ! empty( $results['total'] ) ? ( $count / $results['total'] ) * 100 : 0;
-
-			$option_stats[ $option['id'] ] = array(
-				'count'      => $count,
-				'countLabel' => sprintf( _n( '%s vote', '%s votes', $count, 'kosher' ), number_format_i18n( $count ) ),
-				'percent'    => 0 === $count ? 0 : ( $exact_percent < 1 ? 1 : (int) round( $exact_percent ) ),
-			);
-		}
-	}
+	$post = get_post();
 
 	wp_localize_script(
 		'kosher-polls-admin',
@@ -762,146 +604,20 @@ function kosher_enqueue_poll_admin_assets( $hook_suffix ) {
 		array(
 			'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
 			'nonce'       => wp_create_nonce( 'kosher_poll_admin' ),
-			'optionStats' => $option_stats,
-			'totalVotes'  => isset( $results['total'] ) ? (int) $results['total'] : 0,
-			'analyticsUrl' => $post_id && function_exists( 'kosher_get_poll_analytics_admin_url' ) ? kosher_get_poll_analytics_admin_url( $post_id ) : '',
-			'tour'        => array(
-				'autoStart' => 'post-new.php' === $hook_suffix && ! get_user_meta( get_current_user_id(), 'kosher_poll_builder_tour_seen', true ),
-				'steps'     => array(
-					array(
-						'selector' => '#title',
-						'eyebrow'  => __( 'Step 1', 'kosher' ),
-						'title'    => __( 'Start with the question', 'kosher' ),
-						'body'     => __( 'The post title becomes the public poll question, so keep it sharp, specific, and easy to answer.', 'kosher' ),
-					),
-					array(
-						'selector' => '.kosher-poll-admin__section',
-						'eyebrow'  => __( 'Step 2', 'kosher' ),
-						'title'    => __( 'Set the context', 'kosher' ),
-						'body'     => __( 'Add supporting copy, timing, and optional related content so the poll feels intentionally placed.', 'kosher' ),
-					),
-					array(
-						'selector' => '.kosher-poll-admin__template-bar',
-						'eyebrow'  => __( 'Step 3', 'kosher' ),
-						'title'    => __( 'Choose a preset', 'kosher' ),
-						'body'     => __( 'Start fast with Yes / No, 3 Choices, or Sentiment when the poll follows a common answer pattern.', 'kosher' ),
-					),
-					array(
-						'selector' => '.js-kosher-add-poll-option',
-						'eyebrow'  => __( 'Step 4', 'kosher' ),
-						'title'    => __( 'Or add your own option', 'kosher' ),
-						'body'     => __( 'Click Add Option to create a custom answer. Each option can have its own label and supporting description.', 'kosher' ),
-					),
-					array(
-						'selector' => '.js-kosher-poll-options-list',
-						'eyebrow'  => __( 'Step 5', 'kosher' ),
-						'title'    => __( 'Shape the answers', 'kosher' ),
-						'body'     => __( 'Edit the option copy, duplicate strong answers, remove extras, and drag cards into the exact order voters should see.', 'kosher' ),
-					),
-					array(
-						'selector' => '.kosher-poll-admin__preview',
-						'eyebrow'  => __( 'Step 6', 'kosher' ),
-						'title'    => __( 'Preview the experience', 'kosher' ),
-						'body'     => __( 'The preview updates as you write, so you can catch unclear copy before publishing.', 'kosher' ),
-					),
-					array(
-						'selector' => '.kosher-poll-admin__guide',
-						'eyebrow'  => __( 'Step 7', 'kosher' ),
-						'title'    => __( 'Use the launch checklist', 'kosher' ),
-						'body'     => __( 'The checklist shows what still needs attention before the poll feels ready for publishing.', 'kosher' ),
-					),
-					array(
-						'selector' => '#publish',
-						'eyebrow'  => __( 'Step 8', 'kosher' ),
-						'title'    => __( 'Click Publish', 'kosher' ),
-						'body'     => __( 'When the question, context, and answer options are ready, click Publish to make the poll available for placement.', 'kosher' ),
-					),
-					array(
-						'selector' => '.kosher-poll-admin__embed-card',
-						'eyebrow'  => __( 'Step 9', 'kosher' ),
-						'title'    => __( 'Place it with the shortcode', 'kosher' ),
-						'body'     => __( 'Copy the single-poll shortcode and paste it into any post or page where this exact poll should appear.', 'kosher' ),
-					),
-					array(
-						'selector' => '.kosher-poll-admin__analytics-card',
-						'eyebrow'  => __( 'Step 10', 'kosher' ),
-						'title'    => __( 'Open the analytics dashboard', 'kosher' ),
-						'body'     => __( 'After saving, this dashboard link gives admins a focused view of vote momentum, option performance, voters, and exports.', 'kosher' ),
-					),
-					array(
-						'selector' => '#kosher-poll-analytics',
-						'eyebrow'  => __( 'Step 11', 'kosher' ),
-						'title'    => __( 'Watch the response', 'kosher' ),
-						'body'     => __( 'This sidebar panel gives a quick pulse: status, total votes, the strongest option, and a compact vote breakdown.', 'kosher' ),
-					),
-					array(
-						'selector' => '.js-kosher-poll-export-votes',
-						'eyebrow'  => __( 'Step 12', 'kosher' ),
-						'title'    => __( 'Export reports when needed', 'kosher' ),
-						'body'     => __( 'Return here whenever the editorial team needs a CSV with current totals, voter names, and voter emails.', 'kosher' ),
-					),
-					array(
-						'selector' => '.js-kosher-start-poll-tour',
-						'eyebrow'  => __( 'Step 13', 'kosher' ),
-						'title'    => __( 'Replay this tour anytime', 'kosher' ),
-						'body'     => __( 'Use Guide Tour whenever you want to revisit the poll creation steps. Click Finish when you are ready to build.', 'kosher' ),
-					),
-				),
-			),
-			'templates'   => array(
-				'yes_no'   => array(
-					array(
-						'label'       => __( 'Yes', 'kosher' ),
-						'description' => __( 'A clear positive answer for simple editorial polls.', 'kosher' ),
-					),
-					array(
-						'label'       => __( 'No', 'kosher' ),
-						'description' => __( 'A direct negative answer for quick community decisions.', 'kosher' ),
-					),
-				),
-				'three_way' => array(
-					array(
-						'label'       => __( 'Absolutely', 'kosher' ),
-						'description' => __( 'Strong enthusiasm or a confident yes.', 'kosher' ),
-					),
-					array(
-						'label'       => __( 'Maybe', 'kosher' ),
-						'description' => __( 'Interest is there, but the audience still needs context.', 'kosher' ),
-					),
-					array(
-						'label'       => __( 'Not for me', 'kosher' ),
-						'description' => __( 'A clean opt-out option that still feels editorial.', 'kosher' ),
-					),
-				),
-				'sentiment' => array(
-					array(
-						'label'       => __( 'Love it', 'kosher' ),
-						'description' => __( 'The audience feels strongly positive about this topic.', 'kosher' ),
-					),
-					array(
-						'label'       => __( 'It is solid', 'kosher' ),
-						'description' => __( 'A balanced middle lane for readers who like it but are not obsessed.', 'kosher' ),
-					),
-					array(
-						'label'       => __( 'Still unsure', 'kosher' ),
-						'description' => __( 'Useful for spotting uncertainty or hesitation in the audience.', 'kosher' ),
-					),
-				),
-			),
-			'messages' => array(
-				'searchPlaceholder' => __( 'Search for the related post...', 'kosher' ),
-				'noResults'         => __( 'No matching content found.', 'kosher' ),
-				'untitledPoll'      => __( 'Untitled poll question', 'kosher' ),
-				'emptyDescription'  => __( 'Add supporting copy so voters understand what the poll is asking.', 'kosher' ),
-				'noLinkedContent'   => __( 'No linked content yet', 'kosher' ),
-				'emptyOption'       => __( 'Untitled option', 'kosher' ),
-				'readyState'        => __( 'Ready to launch', 'kosher' ),
-				'draftState'        => __( 'Needs more setup', 'kosher' ),
-				'noStart'           => __( 'Publish when ready', 'kosher' ),
-				'noEnd'             => __( 'No end date yet', 'kosher' ),
-				'healthReady'       => __( 'The poll is ready for publishing and analytics tracking.', 'kosher' ),
-				'healthNeedsWork'   => __( 'A few details still need polishing before this poll feels complete.', 'kosher' ),
-				'replaceTemplate'   => __( 'Replace the current options with this quick start set?', 'kosher' ),
+			'isPublished' => $post instanceof WP_Post && in_array( $post->post_status, array( 'publish', 'private' ), true ),
+			'messages'    => array(
+				'noResults'       => __( 'No matching content found.', 'kosher' ),
+				'clear'           => __( 'Clear', 'kosher' ),
+				'oneAnswer'       => __( '1 answer', 'kosher' ),
+				/* translators: %d: number of answers. */
+				'answers'         => __( '%d answers', 'kosher' ),
+				/* translators: %s: button label, such as Publish. */
+				'addAnother'      => __( '%s & add another', 'kosher' ),
+				'newPoll'         => __( 'New poll', 'kosher' ),
+				'unsaved'         => __( 'Unsaved changes', 'kosher' ),
+				'saving'          => __( 'Saving…', 'kosher' ),
+				'missingQuestion' => __( 'Type the question first.', 'kosher' ),
+				'missingAnswers'  => __( 'Add at least two answers.', 'kosher' ),
 			),
 		)
 	);
@@ -941,3 +657,215 @@ function kosher_render_poll_columns( $column, $post_id ) {
 	}
 }
 add_action( 'manage_polls_posts_custom_column', 'kosher_render_poll_columns', 10, 2 );
+
+/**
+ * Voting status in the Publishing card, next to WordPress' own Draft and Published.
+ *
+ * @param WP_Post $post Current post.
+ * @return void
+ */
+function kosher_render_poll_voting_field( $post ) {
+	$is_closed = 'closed' === kosher_get_poll_state( $post->ID );
+	$closed_at = (string) get_post_meta( $post->ID, '_kosher_poll_closed_at', true );
+	?>
+	<label class="kp-field">
+		<span class="kp-field__label"><?php esc_html_e( 'Voting', 'kosher' ); ?></span>
+		<select id="kosher-poll-voting" name="kosher_poll_voting">
+			<option value="open" <?php selected( ! $is_closed ); ?>><?php esc_html_e( 'Open', 'kosher' ); ?></option>
+			<option value="closed" <?php selected( $is_closed ); ?>><?php esc_html_e( 'Closed', 'kosher' ); ?></option>
+		</select>
+		<span class="kp-help">
+			<?php
+			if ( $is_closed && $closed_at ) {
+				/* translators: %s: date. */
+				echo esc_html( sprintf( __( 'Closed on %s. The votes are kept.', 'kosher' ), mysql2date( 'M j, Y g:i a', $closed_at ) ) );
+			} elseif ( $is_closed ) {
+				esc_html_e( 'Closed by its end date. Choose Open to remove that date and let people vote again.', 'kosher' );
+			} else {
+				esc_html_e( 'Closed takes the poll off the homepage and stops voting. The votes are kept.', 'kosher' );
+			}
+			?>
+		</span>
+	</label>
+	<?php
+}
+
+/**
+ * Save the voting status, after the poll's dates were saved.
+ *
+ * @param int $post_id Post ID.
+ * @return void
+ */
+function kosher_save_poll_voting_field( $post_id ) {
+	if ( wp_is_post_autosave( $post_id ) || wp_is_post_revision( $post_id ) || ! isset( $_POST['kosher_poll_voting'] ) ) {
+		return;
+	}
+
+	if ( empty( $_POST['kosher_poll_builder_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['kosher_poll_builder_nonce'] ) ), 'kosher_save_poll_builder' ) || ! current_user_can( 'edit_post', $post_id ) ) {
+		return;
+	}
+
+	$settings  = kosher_get_poll_settings( $post_id );
+	$has_ended = ! empty( $settings['end'] ) && strtotime( $settings['end'] ) < current_time( 'timestamp' );
+	$by_hand   = kosher_is_poll_closed_by_hand( $post_id );
+
+	if ( 'closed' === sanitize_key( wp_unslash( $_POST['kosher_poll_voting'] ) ) ) {
+		// The end date already closes it.
+		if ( ! $has_ended || $by_hand ) {
+			kosher_close_poll( $post_id );
+		}
+	} elseif ( $by_hand || $has_ended ) {
+		kosher_reopen_poll( $post_id );
+	}
+}
+add_action( 'save_post_polls', 'kosher_save_poll_voting_field', 20 );
+
+/**
+ * "Close voting" and "Reopen voting" under each poll in the list.
+ *
+ * @param array<string, string> $actions Row actions.
+ * @param WP_Post               $post    Poll.
+ * @return array<string, string>
+ */
+function kosher_add_poll_voting_row_action( $actions, $post ) {
+	if ( 'polls' !== $post->post_type || 'publish' !== $post->post_status || ! current_user_can( 'edit_post', $post->ID ) ) {
+		return $actions;
+	}
+
+	$action = 'closed' === kosher_get_poll_state( $post->ID ) ? 'reopen' : 'close';
+	$url    = wp_nonce_url(
+		add_query_arg(
+			array(
+				'action'  => 'kosher_poll_voting',
+				'voting'  => $action,
+				'poll_id' => $post->ID,
+			),
+			admin_url( 'admin-post.php' )
+		),
+		'kosher_poll_voting_' . $post->ID
+	);
+
+	$actions['kosher_poll_voting'] = sprintf( '<a href="%s">%s</a>', esc_url( $url ), 'close' === $action ? esc_html__( 'Close voting', 'kosher' ) : esc_html__( 'Reopen voting', 'kosher' ) );
+
+	return $actions;
+}
+add_filter( 'post_row_actions', 'kosher_add_poll_voting_row_action', 10, 2 );
+
+/**
+ * Handle the row action.
+ *
+ * @return void
+ */
+function kosher_handle_poll_voting_action() {
+	$poll_id = isset( $_GET['poll_id'] ) ? absint( $_GET['poll_id'] ) : 0;
+
+	check_admin_referer( 'kosher_poll_voting_' . $poll_id );
+
+	if ( 'polls' !== get_post_type( $poll_id ) || ! current_user_can( 'edit_post', $poll_id ) ) {
+		wp_die( esc_html__( 'You are not allowed to change this poll.', 'kosher' ), 403 );
+	}
+
+	$voting = isset( $_GET['voting'] ) ? sanitize_key( wp_unslash( $_GET['voting'] ) ) : '';
+
+	if ( 'close' === $voting ) {
+		kosher_close_poll( $poll_id );
+	} elseif ( 'reopen' === $voting ) {
+		kosher_reopen_poll( $poll_id );
+	}
+
+	wp_safe_redirect( add_query_arg( 'kosher_poll_voting', 'reopen' === $voting ? 'open' : 'closed', admin_url( 'edit.php?post_type=polls' ) ) );
+	exit;
+}
+add_action( 'admin_post_kosher_poll_voting', 'kosher_handle_poll_voting_action' );
+
+/**
+ * Confirm the change on the list screen.
+ *
+ * @return void
+ */
+function kosher_show_poll_voting_notice() {
+	$screen = get_current_screen();
+	$voting = isset( $_GET['kosher_poll_voting'] ) ? sanitize_key( wp_unslash( $_GET['kosher_poll_voting'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+	if ( ! $screen || 'edit-polls' !== $screen->id || ! in_array( $voting, array( 'open', 'closed' ), true ) ) {
+		return;
+	}
+
+	printf( '<div class="notice notice-success is-dismissible"><p>%s</p></div>', 'open' === $voting ? esc_html__( 'Voting is open again.', 'kosher' ) : esc_html__( 'Voting is closed. The votes are kept.', 'kosher' ) );
+}
+add_action( 'admin_notices', 'kosher_show_poll_voting_notice' );
+
+/**
+ * Show "Closed" after the title in the list, as WordPress does for drafts.
+ *
+ * @param array<string, string> $states Post states.
+ * @param WP_Post               $post   Post.
+ * @return array<string, string>
+ */
+function kosher_add_closed_poll_state( $states, $post ) {
+	if ( 'polls' === $post->post_type && 'closed' === kosher_get_poll_state( $post->ID ) ) {
+		$states['kosher_poll_closed'] = __( 'Closed', 'kosher' );
+	}
+
+	return $states;
+}
+add_filter( 'display_post_states', 'kosher_add_closed_poll_state', 10, 2 );
+
+/**
+ * IDs of every closed poll, by hand or by end date.
+ *
+ * @return int[]
+ */
+function kosher_get_closed_poll_ids() {
+	$ids = get_posts(
+		array(
+			'post_type'      => 'polls',
+			'post_status'    => 'publish',
+			'posts_per_page' => -1,
+			'fields'         => 'ids',
+			'no_found_rows'  => true,
+		)
+	);
+
+	return array_values(
+		array_filter(
+			array_map( 'absint', $ids ),
+			static function ( $poll_id ) {
+				return 'closed' === kosher_get_poll_state( $poll_id );
+			}
+		)
+	);
+}
+
+/**
+ * A "Closed" tab next to Published and Draft.
+ *
+ * @param array<string, string> $views List views.
+ * @return array<string, string>
+ */
+function kosher_add_closed_polls_view( $views ) {
+	$count = count( kosher_get_closed_poll_ids() );
+
+	if ( $count ) {
+		$is_current      = ! empty( $_GET['kosher_closed'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$views['closed'] = sprintf( '<a href="%s"%s>%s <span class="count">(%s)</span></a>', esc_url( admin_url( 'edit.php?post_type=polls&kosher_closed=1' ) ), $is_current ? ' class="current" aria-current="page"' : '', esc_html__( 'Closed', 'kosher' ), esc_html( number_format_i18n( $count ) ) );
+	}
+
+	return $views;
+}
+add_filter( 'views_edit-polls', 'kosher_add_closed_polls_view' );
+
+/**
+ * Limit the list to closed polls on the "Closed" tab.
+ *
+ * @param WP_Query $query Query.
+ * @return void
+ */
+function kosher_filter_closed_polls_list( $query ) {
+	if ( ! is_admin() || ! $query->is_main_query() || 'polls' !== $query->get( 'post_type' ) || empty( $_GET['kosher_closed'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		return;
+	}
+
+	$query->set( 'post__in', kosher_get_closed_poll_ids() ?: array( 0 ) );
+}
+add_action( 'pre_get_posts', 'kosher_filter_closed_polls_list' );

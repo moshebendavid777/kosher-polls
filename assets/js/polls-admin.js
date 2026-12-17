@@ -1,64 +1,76 @@
-(function ($) {
+(function () {
   const config = window.kosherPollAdmin || {};
-  const optionsField = document.getElementById('kosher-poll-options-field');
-  const optionsList = document.querySelector('.js-kosher-poll-options-list');
-  const addButton = document.querySelector('.js-kosher-add-poll-option');
-  const templateButtons = document.querySelectorAll('.js-kosher-poll-template');
-  const template = window.wp && window.wp.template ? window.wp.template('kosher-poll-option-row') : null;
-  const contextType = document.querySelector('.js-kosher-poll-context-type');
-  const contextWrap = document.querySelector('.js-kosher-poll-context-search-wrap');
-  const contextInput = document.querySelector('.js-kosher-poll-context-search');
-  const contextHidden = document.querySelector('.js-kosher-poll-context-post-id');
-  const contextResults = document.querySelector('.js-kosher-poll-search-results');
-  const contextSelection = document.querySelector('.js-kosher-poll-selection');
-  const descriptionField = document.querySelector('.js-kosher-poll-description');
-  const titleField = document.getElementById('title');
-  const previewTitle = document.querySelector('.js-kosher-poll-preview-title');
-  const previewDescription = document.querySelector('.js-kosher-poll-preview-description');
-  const previewContext = document.querySelector('.js-kosher-poll-preview-context');
-  const previewOptions = document.querySelector('.js-kosher-poll-preview-options');
-  const previewStart = document.querySelector('.js-kosher-poll-preview-start');
-  const previewEnd = document.querySelector('.js-kosher-poll-preview-end');
-  const previewState = document.querySelectorAll('.js-kosher-poll-preview-state');
-  const previewTotal = document.querySelectorAll('.js-kosher-poll-preview-total');
-  const previewOptionCount = document.querySelector('.js-kosher-poll-preview-option-count');
-  const healthScores = document.querySelectorAll('.js-kosher-poll-health-score');
-  const healthMeter = document.querySelector('.js-kosher-poll-health-meter');
-  const healthSummary = document.querySelector('.js-kosher-poll-health-summary');
-  const optionsCheck = document.querySelector('.js-kosher-poll-check-options');
-  const titleCheck = document.querySelector('.js-kosher-poll-check-title');
-  const descriptionCheck = document.querySelector('.js-kosher-poll-check-description');
-  const contextCheck = document.querySelector('.js-kosher-poll-check-context');
-  const startField = document.querySelector('.js-kosher-poll-start');
-  const endField = document.querySelector('.js-kosher-poll-end');
-  const copyShortcodeButton = document.querySelector('.js-kosher-copy-poll-shortcode');
-  const copyShortcodeAlert = document.querySelector('.js-kosher-poll-copy-alert');
-  const tourButton = document.querySelector('.js-kosher-start-poll-tour');
-  const tourSteps = Array.isArray(config?.tour?.steps) ? config.tour.steps : [];
-  let searchTimer = null;
-  let copyAlertTimer = null;
-  let activeTour = null;
-  let options = [];
-  let seed = Date.now();
+  const messages = config.messages || {};
+  const find = (selector) => document.querySelector(selector);
+  const answersField = find('.js-kosher-poll-answers');
 
-  if (!optionsField || !optionsList || !template) {
+  if (!answersField) {
     return;
   }
 
-  const messages = {
-    untitledPoll: config?.messages?.untitledPoll || 'Untitled poll question',
-    emptyDescription: config?.messages?.emptyDescription || 'Add supporting copy so voters understand what the poll is asking.',
-    noLinkedContent: config?.messages?.noLinkedContent || 'No linked content yet',
-    emptyOption: config?.messages?.emptyOption || 'Untitled option',
-    readyState: config?.messages?.readyState || 'Ready to launch',
-    draftState: config?.messages?.draftState || 'Needs more setup',
-    noResults: config?.messages?.noResults || 'No matching content found.',
-    noStart: config?.messages?.noStart || 'Publish when ready',
-    noEnd: config?.messages?.noEnd || 'No end date yet',
-    healthReady: config?.messages?.healthReady || 'The poll is ready for publishing and analytics tracking.',
-    healthNeedsWork: config?.messages?.healthNeedsWork || 'A few details still need polishing before this poll feels complete.',
-    replaceTemplate: config?.messages?.replaceTemplate || 'Replace the current options with this quick start set?',
+  /* WordPress' title field, publish controls and other boxes move into the editor. */
+
+  const move = (element, slot) => {
+    if (element && slot) {
+      slot.append(element);
+    }
   };
+  const titleField = document.getElementById('title');
+  const titleHadFocus = titleField && (document.activeElement === titleField || document.activeElement === document.body) && !titleField.value;
+
+  move(document.getElementById('titlediv'), find('.js-kosher-poll-title-slot'));
+  move(document.getElementById('misc-publishing-actions'), find('.js-kosher-poll-publish-slot'));
+  move(document.getElementById('delete-action'), find('.js-kosher-poll-trash-slot'));
+
+  if (titleField) {
+    titleField.placeholder = document.getElementById('title-prompt-text')?.textContent.trim() || '';
+  }
+
+  if (titleHadFocus) {
+    titleField.focus();
+  }
+
+  document.querySelectorAll('#poststuff .postbox:not(#submitdiv, #slugdiv, .hide-if-js)').forEach((box) => {
+    // "None" here is the choice under Screen Options.
+    if (window.getComputedStyle(box).display === 'none') {
+      return;
+    }
+
+    const fold = document.createElement('details');
+    const summary = document.createElement('summary');
+    const title = document.createElement('strong');
+
+    title.textContent = box.querySelector('.hndle')?.textContent.trim() || '';
+    summary.append(title);
+    fold.className = 'kp-fold';
+    box.classList.remove('closed');
+    fold.append(summary, box);
+    find('.js-kosher-poll-extras').append(fold);
+  });
+
+  const postId = document.getElementById('post_ID')?.value || '';
+  const descriptionField = find('.js-kosher-poll-description');
+  const startField = find('.js-kosher-poll-start');
+  const contextType = find('.js-kosher-poll-context-type');
+  const contextWrap = find('.js-kosher-poll-context-search-wrap');
+  const contextInput = find('.js-kosher-poll-context-search');
+  const contextHidden = find('.js-kosher-poll-context-post-id');
+  const contextResults = find('.js-kosher-poll-search-results');
+  const contextSelection = find('.js-kosher-poll-selection');
+  const countLabel = find('.js-kosher-poll-count');
+  const notesList = find('.js-kosher-poll-notes');
+  const stage = find('.js-kosher-poll-stage');
+  const frame = find('.js-kosher-poll-frame');
+  const previewError = find('.js-kosher-poll-preview-error');
+  const heading = find('.js-kosher-poll-heading');
+  const stateLabel = find('.js-kosher-poll-state');
+  const deviceButtons = document.querySelectorAll('.js-kosher-poll-device');
+  // The poll is 384px wide in its widest layout, plus a little air.
+  const CARD_VIEW = 412;
+  let isDirty = false;
+  let isSaving = false;
+  let searchTimer = null;
+  let copyTimer = null;
 
   const escapeHtml = (value) => String(value || '')
     .replace(/&/g, '&amp;')
@@ -67,22 +79,283 @@
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 
-  const createOptionId = () => `option-${seed++}`;
+  const getAnswerCount = () => answersField.value
+    .split(/\r\n|\r|\n/)
+    .filter((line) => line.replace(/\u200B/g, '').trim() !== '').length;
 
-  const showCopyAlert = () => {
-    if (!copyShortcodeAlert) {
+  const setState = (text, isProblem = false) => {
+    stateLabel.textContent = text;
+    stateLabel.classList.toggle('is-problem', isProblem);
+  };
+
+  /* Preview: the server renders the real card, the iframe shows it at a real screen width. */
+
+  let frameWidth = 1280;
+  let previewTimer = null;
+  let previewRequest = null;
+  let previewHtml = '';
+  let resultsVisible = false;
+
+  const getFrameRoot = () => {
+    try {
+      return frame?.contentDocument?.getElementById('kosher-poll-preview') || null;
+    } catch (error) {
+      return null;
+    }
+  };
+
+  const sizeFrame = () => {
+    const root = getFrameRoot();
+
+    if (!root) {
       return;
     }
 
-    copyShortcodeAlert.hidden = false;
-    copyShortcodeAlert.classList.add('is-visible');
+    const view = Math.min(CARD_VIEW, frameWidth);
+    const scale = Math.min(1, stage.clientWidth / view);
 
-    window.clearTimeout(copyAlertTimer);
-    copyAlertTimer = window.setTimeout(() => {
-      copyShortcodeAlert.classList.remove('is-visible');
-      copyShortcodeAlert.hidden = true;
-    }, 2200);
+    frame.style.width = `${frameWidth}px`;
+    const height = Math.ceil(root.getBoundingClientRect().height);
+    frame.style.height = `${height}px`;
+    frame.style.marginBottom = `${-height * (1 - scale)}px`;
+    frame.style.marginLeft = `${(stage.clientWidth - frameWidth * scale) / 2}px`;
+    frame.style.transform = `scale(${scale})`;
   };
+
+  const syncPreviewResults = () => {
+    const card = getFrameRoot()?.querySelector('.kosher-poll-card');
+    const toggle = card?.querySelector('.js-kosher-poll-show-results');
+
+    if (toggle) {
+      card.classList.toggle('is-results-hidden', !resultsVisible);
+      toggle.textContent = resultsVisible ? toggle.dataset.hideLabel : toggle.dataset.showLabel;
+    }
+
+    sizeFrame();
+  };
+
+  const showPreview = () => {
+    const root = getFrameRoot();
+
+    if (root && previewHtml) {
+      root.innerHTML = previewHtml;
+      syncPreviewResults();
+    }
+  };
+
+  const initFrame = () => {
+    const root = getFrameRoot();
+
+    if (!root || root.dataset.ready) {
+      return;
+    }
+
+    root.dataset.ready = 'true';
+
+    // The page has no scripts, so nothing here can vote. Only the look of a choice is copied.
+    root.addEventListener('click', (event) => {
+      if (event.target.closest('a')) {
+        event.preventDefault();
+      }
+
+      if (event.target.closest('.js-kosher-poll-show-results')) {
+        resultsVisible = !resultsVisible;
+        syncPreviewResults();
+      }
+    });
+    root.addEventListener('submit', (event) => event.preventDefault());
+    root.addEventListener('change', (event) => {
+      root.querySelectorAll('.kosher-poll-option').forEach((option) => {
+        option.classList.toggle('is-selected', option.contains(event.target));
+      });
+    });
+
+    new frame.contentWindow.ResizeObserver(sizeFrame).observe(root);
+    showPreview();
+  };
+
+  const loadPreview = async () => {
+    previewRequest?.abort();
+    previewRequest = new AbortController();
+
+    const request = previewRequest;
+    const isChecked = (selector) => (find(selector)?.checked ? '1' : '');
+
+    try {
+      const response = await fetch(config.ajaxUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        signal: request.signal,
+        body: new URLSearchParams({
+          action: 'kosher_preview_poll',
+          nonce: config.nonce || '',
+          poll_id: postId,
+          title: titleField?.value || '',
+          answers: answersField.value,
+          description: descriptionField?.value || '',
+          start: startField?.value || '',
+          voting: document.getElementById('kosher-poll-voting')?.value || '',
+          context_type: contextType?.value || '',
+          context_post_id: contextHidden?.value || '',
+          hide_results_on_load: isChecked('.js-kosher-poll-hide-results'),
+          hide_meta_left: isChecked('.js-kosher-poll-hide-meta'),
+          clear_descriptions: isChecked('.js-kosher-poll-clear-descriptions'),
+        }),
+      });
+      const result = await response.json();
+
+      if (!result.success) {
+        throw new Error('Preview failed');
+      }
+
+      previewHtml = result.data.html;
+      previewError.hidden = true;
+      notesList.innerHTML = result.data.notes.map((note) => `<li>${escapeHtml(note)}</li>`).join('');
+      notesList.hidden = !result.data.notes.length;
+      showPreview();
+    } catch (error) {
+      if (!request.signal.aborted) {
+        previewError.hidden = false;
+      }
+    }
+  };
+
+  const updatePreview = () => {
+    const count = getAnswerCount();
+
+    countLabel.textContent = count === 1 ? messages.oneAnswer : messages.answers.replace('%d', count);
+
+    window.clearTimeout(previewTimer);
+    previewTimer = window.setTimeout(loadPreview, 150);
+  };
+
+  frame?.addEventListener('load', initFrame);
+
+  if (frame?.contentDocument?.readyState === 'complete') {
+    initFrame();
+  }
+
+  new ResizeObserver(sizeFrame).observe(stage);
+
+  deviceButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      frameWidth = parseInt(button.dataset.width, 10);
+      deviceButtons.forEach((item) => item.setAttribute('aria-pressed', item === button ? 'true' : 'false'));
+      sizeFrame();
+    });
+  });
+
+  [titleField, answersField, descriptionField, startField].forEach((field) => field?.addEventListener('input', updatePreview));
+  ['.js-kosher-poll-hide-results', '.js-kosher-poll-hide-meta', '.js-kosher-poll-clear-descriptions', '#kosher-poll-voting'].forEach((selector) => {
+    find(selector)?.addEventListener('change', updatePreview);
+  });
+
+  // Enter would save the poll half finished. Go to the answers instead.
+  titleField?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      answersField.focus();
+    }
+  });
+
+  /* Save buttons: they press WordPress' own buttons, so permissions and scheduling still apply. */
+
+  const publishButton = document.getElementById('publish');
+  const draftButton = document.getElementById('save-post');
+  const addAnotherField = find('.js-kosher-poll-add-another');
+  const barPublish = find('.js-kosher-poll-publish');
+  const barAnother = find('.js-kosher-poll-publish-another');
+  const barDraft = find('.js-kosher-poll-save-draft');
+
+  const syncButtons = () => {
+    const label = publishButton?.value || '';
+
+    barPublish.hidden = !label;
+    barAnother.hidden = !label;
+    barPublish.textContent = label;
+    barAnother.textContent = messages.addAnother.replace('%s', label);
+    // WordPress hides its own button when the status is set to Published.
+    barDraft.hidden = !draftButton || draftButton.style.display === 'none';
+    barDraft.textContent = draftButton?.value || '';
+  };
+
+  const showError = (message, field) => {
+    setState(message, true);
+    field?.classList.add('is-missing');
+    field?.focus();
+  };
+
+  // WordPress greys out its buttons during an autosave and then ignores clicks. The server still
+  // checks everything, so turn the button back on.
+  const press = (button, addAnother = '') => {
+    addAnotherField.value = addAnother;
+    button.classList.remove('disabled');
+    button.disabled = false;
+    button.click();
+  };
+
+  // Runs before WordPress' own handler, for its Publish button and ours.
+  document.addEventListener('click', (event) => {
+    if (!publishButton || event.target !== publishButton || config.isPublished) {
+      return;
+    }
+
+    const hasQuestion = (titleField?.value || '').trim() !== '';
+
+    if (hasQuestion && getAnswerCount() >= 2) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    addAnotherField.value = '';
+    showError(hasQuestion ? messages.missingAnswers : messages.missingQuestion, hasQuestion ? answersField : titleField);
+  }, true);
+
+  barPublish.addEventListener('click', () => press(publishButton));
+  barAnother.addEventListener('click', () => press(publishButton, '1'));
+  barDraft.addEventListener('click', () => press(draftButton));
+
+  // The publish box renames its buttons when the status or the date changes.
+  find('.kp-publishing').addEventListener('click', () => window.setTimeout(syncButtons, 0));
+  syncButtons();
+
+  const markUnsaved = () => {
+    isDirty = true;
+    setState(messages.unsaved);
+  };
+
+  const handleEdit = (event) => {
+    event.target.classList.remove('is-missing');
+
+    // Preview size and the search box are not part of the poll.
+    if (event.target.name) {
+      markUnsaved();
+    }
+  };
+
+  find('.kp-editor').addEventListener('input', handleEdit);
+  find('.kp-editor').addEventListener('change', handleEdit);
+
+  titleField?.addEventListener('input', () => {
+    heading.textContent = titleField.value.trim() || messages.newPoll;
+  });
+
+  document.getElementById('post').addEventListener('submit', () => {
+    isSaving = true;
+    setState(messages.saving);
+    [barPublish, barAnother, barDraft].forEach((button) => {
+      button.disabled = true;
+    });
+  });
+
+  window.addEventListener('beforeunload', (event) => {
+    if (isDirty && !isSaving) {
+      event.preventDefault();
+    }
+  });
+
+  /* Shortcode and voter lists. */
 
   const copyText = async (value) => {
     if (!value) {
@@ -108,14 +381,12 @@
   };
 
   const initVoterPagination = () => {
-    document.querySelectorAll('.kosher-poll-voters-admin__group').forEach((group) => {
-      const list = group.querySelector('.js-kosher-poll-voters-list');
+    document.querySelectorAll('.js-kosher-poll-voters').forEach((group) => {
       const items = Array.from(group.querySelectorAll('.js-kosher-poll-voter-item'));
-      const pagination = group.querySelector('.js-kosher-poll-voters-pagination');
       const prevButton = group.querySelector('.js-kosher-poll-voters-prev');
       const nextButton = group.querySelector('.js-kosher-poll-voters-next');
       const status = group.querySelector('.js-kosher-poll-voters-status');
-      const pageSize = Math.max(1, parseInt(list?.dataset.pageSize || '20', 10) || 20);
+      const pageSize = Math.max(1, parseInt(group.dataset.pageSize || '20', 10) || 20);
       let currentPage = 1;
       const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
 
@@ -140,7 +411,7 @@
         }
       };
 
-      if (!pagination || items.length <= pageSize) {
+      if (!prevButton || items.length <= pageSize) {
         items.forEach((item) => {
           item.hidden = false;
         });
@@ -161,475 +432,25 @@
     });
   };
 
-  const markTourSeen = () => {
-    if (!config?.ajaxUrl || !config?.nonce) {
-      return;
-    }
+  find('.js-kosher-copy-poll-shortcode')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const label = button.dataset.label || button.textContent;
 
-    const body = new URLSearchParams({
-      action: 'kosher_mark_poll_tour_seen',
-      nonce: config.nonce,
-    });
-
-    fetch(config.ajaxUrl, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-      },
-      body,
-    }).catch(() => {});
-  };
-
-  const getValidTourSteps = () => tourSteps
-    .map((step) => ({
-      ...step,
-      element: document.querySelector(step.selector || ''),
-    }))
-    .filter((step) => step.element);
-
-  const positionTour = () => {
-    if (!activeTour) {
-      return;
-    }
-
-    const step = activeTour.steps[activeTour.index];
-
-    if (!step?.element) {
-      return;
-    }
-
-    const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
-    const rect = step.element.getBoundingClientRect();
-    const margin = 10;
-    const gap = 18;
-    const viewportPadding = 18;
-    const cardRect = activeTour.card.getBoundingClientRect();
-    const spaces = {
-      right: window.innerWidth - rect.right,
-      left: rect.left,
-      bottom: window.innerHeight - rect.bottom,
-      top: rect.top,
-    };
-    const placements = [
-      {
-        name: 'right',
-        fits: spaces.right >= cardRect.width + gap + viewportPadding,
-        left: rect.right + gap,
-        top: rect.top + (rect.height - cardRect.height) / 2,
-      },
-      {
-        name: 'left',
-        fits: spaces.left >= cardRect.width + gap + viewportPadding,
-        left: rect.left - cardRect.width - gap,
-        top: rect.top + (rect.height - cardRect.height) / 2,
-      },
-      {
-        name: 'bottom',
-        fits: spaces.bottom >= cardRect.height + gap + viewportPadding,
-        left: rect.left + (rect.width - cardRect.width) / 2,
-        top: rect.bottom + gap,
-      },
-      {
-        name: 'top',
-        fits: spaces.top >= cardRect.height + gap + viewportPadding,
-        left: rect.left + (rect.width - cardRect.width) / 2,
-        top: rect.top - cardRect.height - gap,
-      },
-    ];
-    const fallback = placements
-      .map((placement) => ({
-        ...placement,
-        score: spaces[placement.name],
-      }))
-      .sort((a, b) => b.score - a.score)[0];
-    const placement = placements.find((item) => item.fits) || fallback;
-    const cardLeft = clamp(placement.left, viewportPadding, window.innerWidth - cardRect.width - viewportPadding);
-    const cardTop = clamp(placement.top, viewportPadding, window.innerHeight - cardRect.height - viewportPadding);
-
-    activeTour.spotlight.style.width = `${Math.max(44, rect.width + margin * 2)}px`;
-    activeTour.spotlight.style.height = `${Math.max(44, rect.height + margin * 2)}px`;
-    activeTour.spotlight.style.transform = `translate(${Math.max(8, rect.left - margin)}px, ${Math.max(8, rect.top - margin)}px)`;
-    activeTour.card.dataset.placement = placement.name;
-    activeTour.card.style.transform = `translate(${cardLeft}px, ${cardTop}px)`;
-  };
-
-  const renderTourStep = () => {
-    if (!activeTour) {
-      return;
-    }
-
-    const step = activeTour.steps[activeTour.index];
-    const isLast = activeTour.index >= activeTour.steps.length - 1;
-
-    step.element.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-
-    activeTour.card.querySelector('.js-kosher-poll-tour-eyebrow').textContent = step.eyebrow || '';
-    activeTour.card.querySelector('.js-kosher-poll-tour-title').textContent = step.title || '';
-    activeTour.card.querySelector('.js-kosher-poll-tour-body').textContent = step.body || '';
-    activeTour.card.querySelector('.js-kosher-poll-tour-count').textContent = `${activeTour.index + 1} / ${activeTour.steps.length}`;
-    activeTour.card.querySelector('.js-kosher-poll-tour-prev').disabled = activeTour.index === 0;
-    activeTour.card.querySelector('.js-kosher-poll-tour-next').textContent = isLast ? 'Finish' : 'Next';
-
-    window.requestAnimationFrame(positionTour);
-    window.setTimeout(positionTour, 260);
-  };
-
-  const closeTour = (completed = false) => {
-    if (!activeTour) {
-      return;
-    }
-
-    window.removeEventListener('resize', positionTour);
-    window.removeEventListener('scroll', positionTour, true);
-    activeTour.root.remove();
-    activeTour = null;
-
-    if (completed) {
-      markTourSeen();
-    }
-  };
-
-  const startTour = ({ automatic = false } = {}) => {
-    const steps = getValidTourSteps();
-
-    if (!steps.length) {
-      return;
-    }
-
-    closeTour(false);
-
-    const root = document.createElement('div');
-    root.className = 'kosher-poll-tour';
-    root.innerHTML = `
-      <div class="kosher-poll-tour__shade"></div>
-      <div class="kosher-poll-tour__spotlight"></div>
-      <section class="kosher-poll-tour__card" role="dialog" aria-modal="true" aria-live="polite" aria-label="Poll guide tour">
-        <button type="button" class="kosher-poll-tour__close js-kosher-poll-tour-close" aria-label="Close guide tour">×</button>
-        <span class="kosher-poll-tour__eyebrow js-kosher-poll-tour-eyebrow"></span>
-        <h3 class="js-kosher-poll-tour-title"></h3>
-        <p class="js-kosher-poll-tour-body"></p>
-        <div class="kosher-poll-tour__footer">
-          <span class="js-kosher-poll-tour-count"></span>
-          <div class="kosher-poll-tour__actions">
-            <button type="button" class="button kosher-poll-admin__button js-kosher-poll-tour-prev">Previous</button>
-            <button type="button" class="button button-primary kosher-poll-admin__button kosher-poll-admin__button--primary js-kosher-poll-tour-next">Next</button>
-          </div>
-        </div>
-      </section>
-    `;
-
-    document.body.appendChild(root);
-
-    activeTour = {
-      root,
-      card: root.querySelector('.kosher-poll-tour__card'),
-      spotlight: root.querySelector('.kosher-poll-tour__spotlight'),
-      steps,
-      index: 0,
-      automatic,
-    };
-
-    root.querySelector('.js-kosher-poll-tour-close')?.addEventListener('click', () => closeTour(false));
-    root.querySelector('.js-kosher-poll-tour-prev')?.addEventListener('click', () => {
-      activeTour.index = Math.max(0, activeTour.index - 1);
-      renderTourStep();
-    });
-    root.querySelector('.js-kosher-poll-tour-next')?.addEventListener('click', () => {
-      if (activeTour.index >= activeTour.steps.length - 1) {
-        closeTour(true);
-        return;
+    try {
+      if (await copyText(button.dataset.copyValue)) {
+        button.dataset.label = label;
+        button.textContent = button.dataset.copied;
+        window.clearTimeout(copyTimer);
+        copyTimer = window.setTimeout(() => {
+          button.textContent = label;
+        }, 2000);
       }
-
-      activeTour.index += 1;
-      renderTourStep();
-    });
-
-    window.addEventListener('resize', positionTour);
-    window.addEventListener('scroll', positionTour, true);
-
-    renderTourStep();
-  };
-
-  const formatDateTime = (value, emptyLabel) => {
-    if (!value) {
-      return emptyLabel;
+    } catch (error) {
+      // The shortcode is visible, so it can be selected by hand.
     }
-
-    const normalized = value.includes('T') ? value : value.replace(' ', 'T');
-    const parsed = new Date(normalized);
-
-    if (Number.isNaN(parsed.getTime())) {
-      return emptyLabel;
-    }
-
-    return new Intl.DateTimeFormat(undefined, {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    }).format(parsed);
-  };
-
-  const ensureOptionIdentity = (option) => ({
-    id: option?.id || createOptionId(),
-    label: option?.label || '',
-    description: option?.description || '',
   });
 
-  try {
-    options = JSON.parse(optionsField.value || '[]');
-  } catch (error) {
-    options = [];
-  }
-
-  options = Array.isArray(options) ? options.map(ensureOptionIdentity) : [];
-
-  const getOptionStats = (option) => {
-    const stats = config?.optionStats?.[option.id] || {};
-    const count = parseInt(stats.count || '0', 10) || 0;
-    const percent = parseInt(stats.percent || '0', 10) || 0;
-
-    return {
-      count,
-      percent,
-      countLabel: stats.countLabel || `${count} votes`,
-    };
-  };
-
-  const syncOptionsField = () => {
-    optionsField.value = JSON.stringify(options);
-  };
-
-  const getSelectionData = () => {
-    if (!contextSelection || contextSelection.hidden) {
-      return null;
-    }
-
-    const title = contextSelection.querySelector('strong')?.textContent?.trim() || '';
-    const meta = contextSelection.querySelector('small')?.textContent?.trim() || '';
-
-    if (!title) {
-      return null;
-    }
-
-    return { title, meta };
-  };
-
-  const updateChecklist = () => {
-    const hasEnoughOptions = options.length >= 2;
-    const hasTitle = (titleField?.value || '').trim().length > 0;
-    const hasDescription = (descriptionField?.value || '').trim().length > 0;
-    const hasContext = !contextType || contextType.value === 'custom' || !!contextHidden?.value;
-
-    if (optionsCheck) {
-      optionsCheck.classList.toggle('is-complete', hasEnoughOptions);
-    }
-
-    if (titleCheck) {
-      titleCheck.classList.toggle('is-complete', hasTitle);
-    }
-
-    if (descriptionCheck) {
-      descriptionCheck.classList.toggle('is-complete', hasDescription);
-    }
-
-    if (contextCheck) {
-      contextCheck.classList.toggle('is-complete', hasContext);
-    }
-  };
-
-  const updateHealth = () => {
-    const checks = [
-      (titleField?.value || '').trim().length > 0,
-      options.length >= 2,
-      (descriptionField?.value || '').trim().length > 0,
-      !contextType || contextType.value === 'custom' || !!contextHidden?.value,
-    ];
-    const score = Math.round((checks.filter(Boolean).length / checks.length) * 100);
-
-    healthScores.forEach((element) => {
-      element.textContent = new Intl.NumberFormat().format(score);
-    });
-
-    if (healthMeter) {
-      healthMeter.style.width = `${score}%`;
-    }
-
-    if (healthSummary) {
-      healthSummary.textContent = score >= 100 ? messages.healthReady : messages.healthNeedsWork;
-    }
-  };
-
-  const updatePreview = () => {
-    const title = (titleField?.value || '').trim() || messages.untitledPoll;
-    const description = (descriptionField?.value || '').trim() || messages.emptyDescription;
-    const selection = getSelectionData();
-    const isReady = options.length >= 2 && (titleField?.value || '').trim().length > 0;
-
-    if (previewTitle) {
-      previewTitle.textContent = title;
-    }
-
-    if (previewDescription) {
-      previewDescription.textContent = description;
-    }
-
-    if (previewContext) {
-      previewContext.textContent = selection?.title || messages.noLinkedContent;
-    }
-
-    if (previewStart) {
-      previewStart.textContent = formatDateTime(startField?.value || '', messages.noStart);
-    }
-
-    if (previewEnd) {
-      previewEnd.textContent = formatDateTime(endField?.value || '', messages.noEnd);
-    }
-
-    previewState.forEach((element) => {
-      element.textContent = isReady ? messages.readyState : messages.draftState;
-    });
-
-    previewTotal.forEach((element) => {
-      element.textContent = new Intl.NumberFormat().format(parseInt(config?.totalVotes || '0', 10) || 0);
-    });
-
-    if (previewOptionCount) {
-      previewOptionCount.textContent = new Intl.NumberFormat().format(options.length);
-    }
-
-    if (!previewOptions) {
-      updateChecklist();
-      return;
-    }
-
-    previewOptions.innerHTML = options.length
-      ? options.map((option) => {
-          const stats = getOptionStats(option);
-
-          return `
-            <div class="kosher-poll-admin__preview-option">
-              <div class="kosher-poll-admin__preview-option-head">
-                <strong>${escapeHtml(option.label || messages.emptyOption)}</strong>
-                <span>${stats.percent}%</span>
-              </div>
-              ${option.description ? `<p>${escapeHtml(option.description)}</p>` : ''}
-              <div class="kosher-poll-admin__preview-option-bar"><span style="width:${stats.percent}%"></span></div>
-              <small>${escapeHtml(stats.countLabel)}</small>
-            </div>
-          `;
-        }).join('')
-      : `<div class="kosher-poll-admin__preview-empty">Add options to see the frontend flow come to life.</div>`;
-
-    updateChecklist();
-    updateHealth();
-  };
-
-  const initSortable = () => {
-    if (typeof $.fn.sortable !== 'function') {
-      return;
-    }
-
-    const $list = $(optionsList);
-
-    if ($list.hasClass('ui-sortable')) {
-      $list.sortable('destroy');
-    }
-
-    if (!options.length) {
-      return;
-    }
-
-    $list.sortable({
-      axis: 'y',
-      handle: '.kosher-poll-admin__drag',
-      cancel: 'input, textarea, select, button:not(.kosher-poll-admin__drag)',
-      placeholder: 'kosher-poll-admin__option-placeholder',
-      forcePlaceholderSize: true,
-      tolerance: 'pointer',
-      distance: 6,
-      helper(event, item) {
-        const $clone = item.clone();
-        $clone.width(item.outerWidth());
-        return $clone;
-      },
-      start(event, ui) {
-        optionsList.classList.add('is-sorting');
-        ui.placeholder.height(ui.item.outerHeight());
-        ui.item.addClass('is-dragging');
-      },
-      stop(event, ui) {
-        optionsList.classList.remove('is-sorting');
-        ui.item.removeClass('is-dragging');
-        const orderedIds = Array.from(optionsList.querySelectorAll('.kosher-poll-admin__option'))
-          .map((row) => row.dataset.optionId || '');
-
-        options = orderedIds
-          .map((id) => options.find((option) => option.id === id))
-          .filter(Boolean);
-
-        renderOptions();
-        updatePreview();
-      },
-    });
-  };
-
-  const moveOption = (index, direction) => {
-    const nextIndex = index + direction;
-
-    if (index < 0 || nextIndex < 0 || nextIndex >= options.length || !options[index]) {
-      return;
-    }
-
-    const [movedOption] = options.splice(index, 1);
-    options.splice(nextIndex, 0, movedOption);
-    renderOptions();
-
-    const nextField = optionsList.querySelectorAll('.js-kosher-poll-option-label')[nextIndex];
-    nextField?.focus();
-  };
-
-  const renderOptions = () => {
-    optionsList.innerHTML = options.length
-      ? options.map((option, index) => {
-          const item = ensureOptionIdentity(option);
-          const stats = getOptionStats(item);
-
-          return template({
-            index,
-            id: item.id,
-            order: index + 1,
-            label: item.label || '',
-            description: item.description || '',
-            votesLabel: stats.countLabel,
-            percent: stats.percent,
-          });
-        }).join('')
-      : '<div class="kosher-poll-admin__empty">Add at least two answer choices to make the poll live-ready.</div>';
-
-    syncOptionsField();
-    initSortable();
-    updatePreview();
-  };
-
-  const updateOptionFromDom = (row) => {
-    const index = parseInt(row.dataset.optionIndex || '-1', 10);
-
-    if (index < 0 || !options[index]) {
-      return;
-    }
-
-    options[index] = {
-      id: options[index].id || createOptionId(),
-      label: (row.querySelector('.js-kosher-poll-option-label')?.value || '').trim(),
-      description: (row.querySelector('.js-kosher-poll-option-description')?.value || '').trim(),
-    };
-
-    syncOptionsField();
-    updatePreview();
-  };
+  /* Linked content. */
 
   const hideContextResults = () => {
     if (contextResults) {
@@ -665,13 +486,11 @@
     contextInput.value = item.title || '';
     contextSelection.hidden = false;
     contextSelection.innerHTML = `
-      <div class="kosher-poll-admin__selection-copy">
-        <strong>${escapeHtml(item.title || '')}</strong>
-        <small>${escapeHtml(item.status || '')}</small>
-      </div>
-      <button type="button" class="button-link js-kosher-poll-clear-context">Clear</button>
+      <span><strong>${escapeHtml(item.title || '')}</strong> <small>${escapeHtml(item.status || '')}</small></span>
+      <button type="button" class="kp-link js-kosher-poll-clear-context">${escapeHtml(messages.clear)}</button>
     `;
     hideContextResults();
+    markUnsaved();
     updatePreview();
   };
 
@@ -686,39 +505,11 @@
 
     if (contextSelection) {
       contextSelection.hidden = true;
-      contextSelection.innerHTML = `
-        <div class="kosher-poll-admin__selection-copy"></div>
-        <button type="button" class="button-link js-kosher-poll-clear-context">Clear</button>
-      `;
     }
 
     hideContextResults();
+    markUnsaved();
     updatePreview();
-  };
-
-  const applyTemplate = (templateKey) => {
-    const templateOptions = Array.isArray(config?.templates?.[templateKey]) ? config.templates[templateKey] : [];
-
-    if (!templateOptions.length) {
-      return;
-    }
-
-    const hasMeaningfulOptions = options.some((option) => (option.label || '').trim().length || (option.description || '').trim().length);
-
-    if (hasMeaningfulOptions && !window.confirm(messages.replaceTemplate)) {
-      return;
-    }
-
-    options = templateOptions.map((option) => ({
-      id: createOptionId(),
-      label: option.label || '',
-      description: option.description || '',
-    }));
-
-    renderOptions();
-
-    const firstField = optionsList.querySelector('.kosher-poll-admin__option:first-child .js-kosher-poll-option-label');
-    firstField?.focus();
   };
 
   const renderContextResults = (items) => {
@@ -728,99 +519,21 @@
 
     if (!items.length) {
       contextResults.hidden = false;
-      contextResults.innerHTML = `<div class="kosher-poll-admin__search-empty">${messages.noResults}</div>`;
+      contextResults.innerHTML = `<div class="kp-empty">${messages.noResults}</div>`;
       return;
     }
 
     contextResults.hidden = false;
     contextResults.innerHTML = items.map((item) => `
-      <button type="button" class="kosher-poll-admin__search-item" data-post-id="${escapeHtml(item.id)}" data-post-title="${escapeHtml(item.title)}" data-post-status="${escapeHtml(item.status)}">
+      <button type="button" class="js-kosher-poll-search-item" data-post-id="${escapeHtml(item.id)}" data-post-title="${escapeHtml(item.title)}" data-post-status="${escapeHtml(item.status)}">
         <strong>${escapeHtml(item.title)}</strong>
         <small>${escapeHtml(item.status)}</small>
       </button>
     `).join('');
   };
 
-  optionsList.addEventListener('input', (event) => {
-    const row = event.target.closest('.kosher-poll-admin__option');
-
-    if (!row) {
-      return;
-    }
-
-    updateOptionFromDom(row);
-  });
-
-  optionsList.addEventListener('click', (event) => {
-    const duplicateButton = event.target.closest('.js-kosher-duplicate-poll-option');
-    const removeButton = event.target.closest('.js-kosher-remove-poll-option');
-    const moveUpButton = event.target.closest('.js-kosher-move-poll-option-up');
-    const moveDownButton = event.target.closest('.js-kosher-move-poll-option-down');
-
-    if (moveUpButton || moveDownButton) {
-      const row = event.target.closest('.kosher-poll-admin__option');
-      const index = row ? parseInt(row.dataset.optionIndex || '-1', 10) : -1;
-
-      moveOption(index, moveUpButton ? -1 : 1);
-      return;
-    }
-
-    if (duplicateButton) {
-      const row = duplicateButton.closest('.kosher-poll-admin__option');
-      const index = row ? parseInt(row.dataset.optionIndex || '-1', 10) : -1;
-
-      if (index < 0 || !options[index]) {
-        return;
-      }
-
-      options.splice(index + 1, 0, {
-        id: createOptionId(),
-        label: options[index].label || '',
-        description: options[index].description || '',
-      });
-      renderOptions();
-
-      const duplicateField = optionsList.querySelectorAll('.js-kosher-poll-option-label')[index + 1];
-      duplicateField?.focus();
-      return;
-    }
-
-    if (!removeButton) {
-      return;
-    }
-
-    const row = removeButton.closest('.kosher-poll-admin__option');
-    const index = row ? parseInt(row.dataset.optionIndex || '-1', 10) : -1;
-
-    if (index < 0) {
-      return;
-    }
-
-    options.splice(index, 1);
-    renderOptions();
-  });
-
-  addButton?.addEventListener('click', () => {
-    options.push({
-      id: createOptionId(),
-      label: '',
-      description: '',
-    });
-
-    renderOptions();
-
-    const lastField = optionsList.querySelector('.kosher-poll-admin__option:last-child .js-kosher-poll-option-label');
-    lastField?.focus();
-  });
-
-  templateButtons.forEach((button) => {
-    button.addEventListener('click', () => {
-      applyTemplate(button.dataset.template || '');
-    });
-  });
-
   contextResults?.addEventListener('click', (event) => {
-    const button = event.target.closest('.kosher-poll-admin__search-item');
+    const button = event.target.closest('.js-kosher-poll-search-item');
 
     if (!button) {
       return;
@@ -891,35 +604,6 @@
     }, 180);
   });
 
-  descriptionField?.addEventListener('input', updatePreview);
-  titleField?.addEventListener('input', updatePreview);
-  startField?.addEventListener('input', updatePreview);
-  endField?.addEventListener('input', updatePreview);
-
-  copyShortcodeButton?.addEventListener('click', async () => {
-    const value = copyShortcodeButton.dataset.copyValue || document.querySelector('.js-kosher-poll-shortcode-value')?.textContent?.trim() || '';
-
-    try {
-      const copied = await copyText(value);
-
-      if (copied) {
-        showCopyAlert();
-      }
-    } catch (error) {
-      // Clipboard access can be blocked in older browsers; the fallback above covers most cases.
-    }
-  });
-
-  tourButton?.addEventListener('click', () => {
-    startTour();
-  });
-
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      closeTour(false);
-    }
-  });
-
   document.addEventListener('click', (event) => {
     if (!contextWrap || contextWrap.contains(event.target)) {
       return;
@@ -928,12 +612,6 @@
     hideContextResults();
   });
 
-  renderOptions();
   initVoterPagination();
   updateContextVisibility();
-  updatePreview();
-
-  if (config?.tour?.autoStart) {
-    window.setTimeout(() => startTour({ automatic: true }), 700);
-  }
-})(jQuery);
+}());

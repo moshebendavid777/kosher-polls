@@ -349,16 +349,16 @@ function kosher_get_poll_analytics_period_label( $period, $group ) {
 	switch ( $group ) {
 		case 'hour':
 			$timestamp = strtotime( $period . ':00' );
-			return $timestamp ? wp_date( 'M j g:i a', $timestamp ) : $period;
+			return $timestamp ? date_i18n( 'M j g:i a', $timestamp ) : $period;
 		case 'month':
 			$timestamp = strtotime( $period . '-01' );
-			return $timestamp ? wp_date( 'M Y', $timestamp ) : $period;
+			return $timestamp ? date_i18n( 'M Y', $timestamp ) : $period;
 		case 'year':
 			return $period;
 		case 'day':
 		default:
 			$timestamp = strtotime( $period );
-			return $timestamp ? wp_date( 'M j', $timestamp ) : $period;
+			return $timestamp ? date_i18n( 'M j', $timestamp ) : $period;
 	}
 }
 
@@ -449,7 +449,8 @@ function kosher_get_poll_analytics_option_totals( $poll_id, $start_date, $end_da
 function kosher_get_poll_analytics_series( $poll_id, $start_date, $end_date, $group ) {
 	global $wpdb;
 
-	$group_expression = kosher_get_poll_analytics_group_expression( $group );
+	// The date format's own percent signs, so prepare() does not take %d for a placeholder.
+	$group_expression = preg_replace( '/(?<!%)%(?!%)/', '%%', kosher_get_poll_analytics_group_expression( $group ) );
 
 	return $wpdb->get_results(
 		$wpdb->prepare(
@@ -547,27 +548,57 @@ function kosher_get_poll_analytics_recent_voters( $poll_id, $start_date, $end_da
 }
 
 /**
+ * Return every period between two dates, up to now.
+ *
+ * @param string $start_date Start date.
+ * @param string $end_date   End date.
+ * @param string $group      Group key.
+ * @return string[]
+ */
+function kosher_get_poll_analytics_periods( $start_date, $end_date, $group ) {
+	$formats = array(
+		'hour'  => 'Y-m-d H:00',
+		'day'   => 'Y-m-d',
+		'month' => 'Y-m',
+		'year'  => 'Y',
+	);
+	$format  = isset( $formats[ $group ] ) ? $formats[ $group ] : $formats['day'];
+	$step    = isset( $formats[ $group ] ) ? $group : 'day';
+	$date    = date_create_immutable( 'hour' === $step || 'day' === $step ? $start_date : gmdate( 'month' === $step ? 'Y-m-01' : 'Y-01-01', strtotime( $start_date ) ) );
+	$end     = min( $end_date . ' 23:59', current_time( 'Y-m-d H:i' ) );
+	$periods = array();
+
+	while ( $date && $date->format( 'Y-m-d H:i' ) <= $end ) {
+		// A long range by the hour has too many points to draw. Only the hours with votes show then.
+		if ( count( $periods ) >= 750 ) {
+			return array();
+		}
+
+		$periods[] = $date->format( $format );
+		$date      = $date->modify( '+1 ' . $step );
+	}
+
+	return $periods;
+}
+
+/**
  * Build the timeline payload for poll analytics.
  *
  * @param array $series         Raw series rows.
  * @param string $group         Group key.
  * @param array $top_option_ids Top option IDs to chart.
+ * @param array $periods        Every period of the range, so those without votes show as zero.
  * @return array<string, mixed>
  */
-function kosher_build_poll_analytics_timeline( $series, $group, $top_option_ids ) {
-	$timeline = array();
+function kosher_build_poll_analytics_timeline( $series, $group, $top_option_ids, $periods = array() ) {
+	$empty    = array_fill_keys( array_merge( array( 'total' ), $top_option_ids ), 0 );
+	$timeline = $series ? array_fill_keys( $periods, $empty ) : array();
 
 	foreach ( $series as $row ) {
 		$period = (string) $row['period'];
 
 		if ( ! isset( $timeline[ $period ] ) ) {
-			$timeline[ $period ] = array(
-				'total' => 0,
-			);
-
-			foreach ( $top_option_ids as $option_id ) {
-				$timeline[ $period ][ $option_id ] = 0;
-			}
+			$timeline[ $period ] = $empty;
 		}
 
 		$option_id = sanitize_title( (string) $row['option_value'] );
@@ -585,7 +616,7 @@ function kosher_build_poll_analytics_timeline( $series, $group, $top_option_ids 
 	return array(
 		'labels' => array_map(
 			static function ( $period ) use ( $group ) {
-				return kosher_get_poll_analytics_period_label( $period, $group );
+				return kosher_get_poll_analytics_period_label( (string) $period, $group );
 			},
 			array_keys( $timeline )
 		),
@@ -620,15 +651,17 @@ function kosher_get_poll_analytics_directory_items( $limit = 12 ) {
 		$results     = kosher_get_poll_results_bundle( $poll_id, false );
 		$settings    = kosher_get_poll_settings( $poll_id );
 		$context_post = kosher_get_poll_context_post( $poll_id );
+		$state       = 'future' === get_post_status( $poll_id ) ? 'scheduled' : kosher_get_poll_state( $poll_id );
 
 		$items[] = array(
 			'id'           => $poll_id,
 			'title'        => get_the_title( $poll_id ),
-			'status'       => kosher_get_poll_state_label( kosher_get_poll_state( $poll_id ) ),
+			'state'        => $state,
+			'status'       => kosher_get_poll_state_label( $state ),
 			'total_votes'  => isset( $results['total'] ) ? (int) $results['total'] : 0,
 			'option_count' => count( $settings['options'] ),
 			'updated_at'   => get_the_modified_date( 'M j, Y', $poll_id ),
-			'context'      => $context_post instanceof WP_Post ? get_the_title( $context_post ) : __( 'Custom question', 'kosher' ),
+			'context'      => $context_post instanceof WP_Post ? get_the_title( $context_post ) : '',
 			'url'          => kosher_get_poll_analytics_admin_url( $poll_id ),
 		);
 	}
@@ -642,42 +675,63 @@ function kosher_get_poll_analytics_directory_items( $limit = 12 ) {
  * @return void
  */
 function kosher_render_poll_analytics_directory_page() {
-	$items = kosher_get_poll_analytics_directory_items( 18 );
+	$limit    = 50;
+	$items    = kosher_get_poll_analytics_directory_items( $limit );
+	$list_url = admin_url( 'edit.php?post_type=polls' );
 	?>
-	<div class="wrap kosher-admin-shell">
-		<div class="kosher-admin-hero kosher-poll-analytics-directory__hero">
-			<span class="kosher-admin-hero__eyebrow"><?php esc_html_e( 'Poll Intelligence', 'kosher' ); ?></span>
-			<h1 class="kosher-admin-hero__title"><?php esc_html_e( 'Poll Analytics Studio', 'kosher' ); ?></h1>
-			<p class="kosher-admin-hero__text"><?php esc_html_e( 'Choose any poll to open a dedicated GA-style dashboard with range filters, momentum charts, option breakdowns, and recent voter activity.', 'kosher' ); ?></p>
-		</div>
+	<div class="wrap">
+		<hr class="wp-header-end" />
+		<div class="kp kp-analytics">
+			<header class="kp-header">
+				<a class="kp-header__back" href="<?php echo esc_url( $list_url ); ?>" aria-label="<?php esc_attr_e( 'Back to all polls', 'kosher' ); ?>" title="<?php esc_attr_e( 'Back to all polls', 'kosher' ); ?>"><i class="dashicons dashicons-arrow-left-alt2" aria-hidden="true"></i></a>
+				<h1 class="kp-header__title"><?php esc_html_e( 'Poll analytics', 'kosher' ); ?></h1>
+				<div class="kp-header__actions">
+					<a class="kp-button kp-button--primary" href="<?php echo esc_url( admin_url( 'post-new.php?post_type=polls' ) ); ?>"><?php esc_html_e( 'Add poll', 'kosher' ); ?></a>
+				</div>
+			</header>
 
-		<div class="kosher-poll-analytics-directory">
-			<?php if ( ! empty( $items ) ) : ?>
-				<?php foreach ( $items as $item ) : ?>
-					<article class="kosher-poll-analytics-directory__card">
-						<div class="kosher-poll-analytics-directory__top">
-							<span class="kosher-poll-analytics-directory__status"><?php echo esc_html( $item['status'] ); ?></span>
-							<span class="kosher-poll-analytics-directory__updated"><?php echo esc_html( sprintf( __( 'Updated %s', 'kosher' ), $item['updated_at'] ) ); ?></span>
-						</div>
-						<h2><?php echo esc_html( $item['title'] ? $item['title'] : __( 'Untitled poll', 'kosher' ) ); ?></h2>
-						<p><?php echo esc_html( $item['context'] ); ?></p>
-						<div class="kosher-poll-analytics-directory__stats">
-							<div>
-								<span><?php esc_html_e( 'Votes', 'kosher' ); ?></span>
-								<strong><?php echo esc_html( number_format_i18n( $item['total_votes'] ) ); ?></strong>
-							</div>
-							<div>
-								<span><?php esc_html_e( 'Options', 'kosher' ); ?></span>
-								<strong><?php echo esc_html( number_format_i18n( $item['option_count'] ) ); ?></strong>
-							</div>
-						</div>
-						<a class="button button-primary button-large" href="<?php echo esc_url( $item['url'] ); ?>">
-							<?php esc_html_e( 'Open Analytics', 'kosher' ); ?>
-						</a>
-					</article>
-				<?php endforeach; ?>
-			<?php else : ?>
-				<div class="kosher-analytics-empty"><?php esc_html_e( 'Create a poll first and its analytics studio will appear here.', 'kosher' ); ?></div>
+			<section class="kp-card">
+				<?php if ( $items ) : ?>
+					<table class="kp-table">
+						<thead>
+							<tr>
+								<th scope="col"><?php esc_html_e( 'Poll', 'kosher' ); ?></th>
+								<th scope="col"><?php esc_html_e( 'Status', 'kosher' ); ?></th>
+								<th scope="col" class="is-number"><?php esc_html_e( 'Votes', 'kosher' ); ?></th>
+								<th scope="col" class="is-number is-extra"><?php esc_html_e( 'Answers', 'kosher' ); ?></th>
+								<th scope="col" class="is-extra"><?php esc_html_e( 'Updated', 'kosher' ); ?></th>
+							</tr>
+						</thead>
+						<tbody>
+							<?php foreach ( $items as $item ) : ?>
+								<tr class="kp-table__link">
+									<td>
+										<a href="<?php echo esc_url( $item['url'] ); ?>"><?php echo esc_html( $item['title'] ? $item['title'] : __( 'Untitled poll', 'kosher' ) ); ?></a>
+										<?php if ( $item['context'] ) : ?>
+											<small><?php echo esc_html( $item['context'] ); ?></small>
+										<?php endif; ?>
+									</td>
+									<td><span class="kp-badge" data-state="<?php echo esc_attr( $item['state'] ); ?>"><?php echo esc_html( $item['status'] ); ?></span></td>
+									<td class="is-number"><?php echo esc_html( number_format_i18n( $item['total_votes'] ) ); ?></td>
+									<td class="is-number is-extra"><?php echo esc_html( number_format_i18n( $item['option_count'] ) ); ?></td>
+									<td class="is-extra"><?php echo esc_html( $item['updated_at'] ); ?></td>
+								</tr>
+							<?php endforeach; ?>
+						</tbody>
+					</table>
+				<?php else : ?>
+					<div class="kp-card__body kp-card__body--alone"><p class="kp-empty"><?php esc_html_e( 'No polls yet. Add one and its votes will show here.', 'kosher' ); ?></p></div>
+				<?php endif; ?>
+			</section>
+
+			<?php if ( count( $items ) === $limit ) : ?>
+				<p class="kp-help">
+					<?php
+					/* translators: %s: number of polls. */
+					echo esc_html( sprintf( __( 'These are the %s polls updated last.', 'kosher' ), number_format_i18n( $limit ) ) );
+					?>
+					<a href="<?php echo esc_url( $list_url ); ?>"><?php esc_html_e( 'Find an older one in the list of polls', 'kosher' ); ?></a>
+				</p>
 			<?php endif; ?>
 		</div>
 	</div>
@@ -713,10 +767,12 @@ function kosher_enqueue_poll_analytics_assets() {
 		return;
 	}
 
+	kosher_enqueue_poll_ui();
+
 	wp_enqueue_style(
 		'kosher-poll-analytics',
 		KOSHER_POLLS_PLUGIN_URL . 'assets/css/polls-analytics.css',
-		array(),
+		array( 'kosher-polls-ui' ),
 		filemtime( KOSHER_POLLS_PLUGIN_DIR . 'assets/css/polls-analytics.css' )
 	);
 
@@ -759,6 +815,16 @@ function kosher_add_poll_analytics_row_action( $actions, $post ) {
 add_filter( 'post_row_actions', 'kosher_add_poll_analytics_row_action', 10, 2 );
 
 /**
+ * Format an hour of the day.
+ *
+ * @param int $hour Hour, 0 to 23.
+ * @return string
+ */
+function kosher_get_poll_hour_label( $hour ) {
+	return date_i18n( 'g a', absint( $hour ) * HOUR_IN_SECONDS );
+}
+
+/**
  * Render the poll analytics page.
  *
  * @return void
@@ -777,483 +843,267 @@ function kosher_render_poll_analytics_page() {
 	}
 
 	$filters        = kosher_get_poll_analytics_filters();
-	$previous_range = kosher_get_poll_analytics_previous_range( $filters['start_date'], $filters['end_date'] );
+	$start          = $filters['start_date'];
+	$end            = $filters['end_date'];
+	$today          = current_time( 'Y-m-d' );
+	$previous_range = kosher_get_poll_analytics_previous_range( $start, $end );
 	$settings       = kosher_get_poll_settings( $poll_id );
-	$state_label    = kosher_get_poll_state_label( kosher_get_poll_state( $poll_id ) );
-	$context_post   = kosher_get_poll_context_post( $poll_id );
-	$option_labels  = array();
+	$state          = 'future' === $poll->post_status ? 'scheduled' : kosher_get_poll_state( $poll_id );
+	$option_labels  = wp_list_pluck( $settings['options'], 'label', 'id' );
+	$totals         = kosher_get_poll_analytics_totals( $poll_id, $start, $end );
+	$previous       = kosher_get_poll_analytics_totals( $poll_id, $previous_range['start_date'], $previous_range['end_date'] );
+	$option_totals  = kosher_get_poll_analytics_option_totals( $poll_id, $start, $end, $option_labels );
+	$peak_hours     = kosher_get_poll_analytics_peak_hours( $poll_id, $start, $end );
+	$recent_voters  = kosher_get_poll_analytics_recent_voters( $poll_id, $start, $end, 12, $option_labels );
+	$total          = (int) $totals['total_votes'];
+	$leader         = $option_totals ? $option_totals[0] : null;
+	$lead           = $leader ? $leader['votes'] - ( isset( $option_totals[1] ) ? $option_totals[1]['votes'] : 0 ) : 0;
+	$range_days     = max( 1, (int) round( ( strtotime( $end ) - strtotime( $start ) ) / DAY_IN_SECONDS ) + 1 );
+	$range_label    = $start === $end
+		? date_i18n( 'M j, Y', strtotime( $start ) )
+		: date_i18n( 'M j, Y', strtotime( $start ) ) . ' – ' . date_i18n( 'M j, Y', strtotime( $end ) );
+	$all_votes      = kosher_get_poll_results_bundle( $poll_id, false );
+	$export_note    = kosher_get_poll_export_note( $poll_id );
 
-	foreach ( $settings['options'] as $option ) {
-		$option_labels[ $option['id'] ] = $option['label'];
-	}
-
-	$totals              = kosher_get_poll_analytics_totals( $poll_id, $filters['start_date'], $filters['end_date'] );
-	$previous_totals     = kosher_get_poll_analytics_totals( $poll_id, $previous_range['start_date'], $previous_range['end_date'] );
-	$option_totals       = kosher_get_poll_analytics_option_totals( $poll_id, $filters['start_date'], $filters['end_date'], $option_labels );
-	$previous_option_totals = kosher_get_poll_analytics_option_totals( $poll_id, $previous_range['start_date'], $previous_range['end_date'], $option_labels );
-	$series              = kosher_get_poll_analytics_series( $poll_id, $filters['start_date'], $filters['end_date'], $filters['group'] );
-	$peak_hours          = kosher_get_poll_analytics_peak_hours( $poll_id, $filters['start_date'], $filters['end_date'] );
-	$recent_voters       = kosher_get_poll_analytics_recent_voters( $poll_id, $filters['start_date'], $filters['end_date'], 12, $option_labels );
-	$top_option_ids      = wp_list_pluck( array_slice( $option_totals, 0, 2 ), 'id' );
-	$timeline            = kosher_build_poll_analytics_timeline( $series, $filters['group'], $top_option_ids );
-	$range_days          = max( 1, (int) floor( ( strtotime( $filters['end_date'] . ' 00:00:00' ) - strtotime( $filters['start_date'] . ' 00:00:00' ) ) / DAY_IN_SECONDS ) + 1 );
-	$previous_range_days = max( 1, (int) floor( ( strtotime( $previous_range['end_date'] . ' 00:00:00' ) - strtotime( $previous_range['start_date'] . ' 00:00:00' ) ) / DAY_IN_SECONDS ) + 1 );
-	$votes_per_day       = $totals['total_votes'] ? round( $totals['total_votes'] / $range_days ) : 0;
-	$previous_votes_per_day = $previous_totals['total_votes'] ? round( $previous_totals['total_votes'] / $previous_range_days ) : 0;
-	$leading_option      = ! empty( $option_totals ) ? $option_totals[0] : null;
-	$runner_up           = isset( $option_totals[1] ) ? $option_totals[1] : null;
-	$leading_share       = $leading_option && $totals['total_votes'] ? ( $leading_option['votes'] / $totals['total_votes'] ) * 100 : 0;
-	$previous_leading_votes = ! empty( $previous_option_totals ) ? (int) $previous_option_totals[0]['votes'] : 0;
-	$palette             = array( '#7A147A', '#CC49CC', '#5E0F5E', '#B45FB4', '#DFC7DF', '#A66DA6' );
-	$hero_chips          = array_filter(
-		array(
-			sprintf( '%s to %s', date_i18n( 'M j, Y', strtotime( $filters['start_date'] ) ), date_i18n( 'M j, Y', strtotime( $filters['end_date'] ) ) ),
-			sprintf( __( 'Grouped by %s', 'kosher' ), ucfirst( $filters['group'] ) ),
-			$state_label,
-			$context_post instanceof WP_Post ? get_the_title( $context_post ) : __( 'Custom question', 'kosher' ),
-		)
-	);
-	$range_summary       = array(
-		array(
-			'label' => __( 'Selected Range', 'kosher' ),
-			'value' => sprintf( '%s days', number_format_i18n( $range_days ) ),
-			'detail' => sprintf( '%s - %s', date_i18n( 'M j, Y', strtotime( $filters['start_date'] ) ), date_i18n( 'M j, Y', strtotime( $filters['end_date'] ) ) ),
-		),
-		array(
-			'label' => __( 'Previous Range', 'kosher' ),
-			'value' => sprintf( '%s days', number_format_i18n( $previous_range_days ) ),
-			'detail' => sprintf( '%s - %s', date_i18n( 'M j, Y', strtotime( $previous_range['start_date'] ) ), date_i18n( 'M j, Y', strtotime( $previous_range['end_date'] ) ) ),
-		),
-		array(
-			'label' => __( 'Lead Margin', 'kosher' ),
-			'value' => $leading_option && $runner_up ? number_format_i18n( max( 0, (int) $leading_option['votes'] - (int) $runner_up['votes'] ) ) : __( 'N/A', 'kosher' ),
-			'detail' => $leading_option && $runner_up ? sprintf( __( '%1$s ahead of %2$s', 'kosher' ), $leading_option['label'], $runner_up['label'] ) : __( 'A second-place option will appear here once the race tightens.', 'kosher' ),
-		),
-		array(
-			'label' => __( 'Votes / Day', 'kosher' ),
-			'value' => number_format_i18n( $votes_per_day ),
-			'detail' => sprintf( __( 'Previously %s per day', 'kosher' ), number_format_i18n( $previous_votes_per_day ) ),
-		),
-	);
-	$summary_cards       = array(
-		array(
-			'label'    => __( 'Votes', 'kosher' ),
-			'icon'     => 'bi-bar-chart-line-fill',
-			'value'    => (int) $totals['total_votes'],
-			'previous' => (int) $previous_totals['total_votes'],
-		),
-		array(
-			'label'    => __( 'Voters', 'kosher' ),
-			'icon'     => 'bi-people-fill',
-			'value'    => (int) $totals['unique_voters'],
-			'previous' => (int) $previous_totals['unique_voters'],
-		),
-		array(
-			'label'    => __( 'Leading Votes', 'kosher' ),
-			'icon'     => 'bi-trophy-fill',
-			'value'    => $leading_option ? (int) $leading_option['votes'] : 0,
-			'previous' => $previous_leading_votes,
-		),
-		array(
-			'label'    => __( 'Active Options', 'kosher' ),
-			'icon'     => 'bi-ui-radios-grid',
-			'value'    => (int) $totals['active_options'],
-			'previous' => (int) $previous_totals['active_options'],
-		),
-		array(
-			'label'    => __( 'Votes / Day', 'kosher' ),
-			'icon'     => 'bi-lightning-charge-fill',
-			'value'    => (int) $votes_per_day,
-			'previous' => (int) $previous_votes_per_day,
-		),
-	);
-	$insights            = array(
-		array(
-			'eyebrow' => __( 'Leading Option', 'kosher' ),
-			'value'   => $leading_option ? $leading_option['label'] : __( 'No votes yet', 'kosher' ),
-			'detail'  => $leading_option ? sprintf( __( '%1$s votes, %2$s%% of this range', 'kosher' ), number_format_i18n( $leading_option['votes'] ), number_format_i18n( $leading_share, 1 ) ) : __( 'Once people vote, the top option will show up here.', 'kosher' ),
-			'icon'    => 'bi-award-fill',
-		),
-		array(
-			'eyebrow' => __( 'Closest Challenger', 'kosher' ),
-			'value'   => $runner_up ? $runner_up['label'] : __( 'Waiting for competition', 'kosher' ),
-			'detail'  => $runner_up ? sprintf( __( '%s votes in the same range', 'kosher' ), number_format_i18n( $runner_up['votes'] ) ) : __( 'Add more participation to see a real race between options.', 'kosher' ),
-			'icon'    => 'bi-graph-up-arrow',
-		),
-		array(
-			'eyebrow' => __( 'Latest Vote', 'kosher' ),
-			'value'   => $totals['latest_vote'] ? mysql2date( 'M j, g:i a', $totals['latest_vote'] ) : __( 'No recent votes', 'kosher' ),
-			'detail'  => $totals['latest_vote'] ? __( 'Most recent recorded participation in this selected range.', 'kosher' ) : __( 'Votes will appear here once the audience starts participating.', 'kosher' ),
-			'icon'    => 'bi-clock-history',
-		),
-		array(
-			'eyebrow' => __( 'Peak Hour', 'kosher' ),
-			'value'   => ! empty( $peak_hours ) ? sprintf( '%02d:00', (int) $peak_hours[0]['hour_of_day'] ) : __( 'No pattern yet', 'kosher' ),
-			'detail'  => ! empty( $peak_hours ) ? sprintf( __( '%s votes landed in the most active hour', 'kosher' ), number_format_i18n( (int) $peak_hours[0]['vote_count'] ) ) : __( 'We will surface the hottest time window as soon as votes arrive.', 'kosher' ),
-			'icon'    => 'bi-stopwatch-fill',
-		),
-	);
-
-	$dashboard_datasets = array();
-	$timeline_rows      = $timeline['rows'];
-
-	if ( ! empty( $timeline_rows ) ) {
-		$dashboard_datasets[] = array(
-			'label' => __( 'Total Votes', 'kosher' ),
-			'data'  => array_map(
-				static function ( $row ) {
-					return (int) $row['total'];
-				},
-				$timeline_rows
-			),
-			'color' => $palette[0],
-		);
-
-		foreach ( $top_option_ids as $index => $option_id ) {
-			$dashboard_datasets[] = array(
-				'label' => isset( $option_labels[ $option_id ] ) ? $option_labels[ $option_id ] : $option_id,
-				'data'  => array_map(
-					static function ( $row ) use ( $option_id ) {
-						return isset( $row[ $option_id ] ) ? (int) $row[ $option_id ] : 0;
-					},
-					$timeline_rows
-				),
-				'color' => isset( $palette[ $index + 1 ] ) ? $palette[ $index + 1 ] : $palette[0],
-			);
-		}
-	}
-
-	$option_mix = array();
-
-	foreach ( $option_totals as $index => $option_total ) {
-		$option_mix[] = array(
-			'label'   => $option_total['label'],
-			'value'   => (int) $option_total['votes'],
-			'percent' => $totals['total_votes'] ? round( ( $option_total['votes'] / $totals['total_votes'] ) * 100 ) : 0,
-			'color'   => isset( $palette[ $index % count( $palette ) ] ) ? $palette[ $index % count( $palette ) ] : $palette[0],
+	// Answers without votes in this range belong in the list too.
+	foreach ( array_diff_key( $option_labels, array_flip( wp_list_pluck( $option_totals, 'id' ) ) ) as $option_id => $label ) {
+		$option_totals[] = array(
+			'id'          => $option_id,
+			'label'       => $label,
+			'votes'       => 0,
+			'latest_vote' => '',
 		);
 	}
 
-	$peak_hours_chart = array_map(
-		static function ( $row ) {
-			return array(
-				'label' => sprintf( '%02d:00', (int) $row['hour_of_day'] ),
-				'value' => (int) $row['vote_count'],
-			);
-		},
-		$peak_hours
-	);
-	$range_presets = array(
-		array(
-			'days'  => 1,
-			'label' => '1D',
-			'group' => 'hour',
-		),
-		array(
-			'days'  => 7,
-			'label' => '7D',
-			'group' => 'day',
-		),
-		array(
-			'days'  => 30,
-			'label' => '30D',
-			'group' => 'day',
-		),
-		array(
-			'days'  => 90,
-			'label' => '90D',
-			'group' => 'month',
-		),
-		array(
-			'days'  => 365,
-			'label' => '12M',
-			'group' => 'month',
-		),
-	);
-	$export_all_results = kosher_get_poll_results_bundle( $poll_id, false );
-	$export_all_url     = kosher_get_poll_export_url( $poll_id );
-	$export_disclaimer  = 'closed' === kosher_get_poll_state( $poll_id )
-		? __( 'The poll has closed. The votes of this report are final.', 'kosher' )
-		: __( 'Users can change their votes at any time while voting is open. What you are downloading is the current votes of the users.', 'kosher' );
-	$option_export_links = array();
+	// A percentage says little next to a handful of votes.
+	$change = $previous['total_votes'] < 10 ? 0 : round( kosher_get_poll_analytics_change_percentage( $total, $previous['total_votes'] ) );
 
-	foreach ( $settings['options'] as $option ) {
-		$count = isset( $export_all_results['counts'][ $option['id'] ] ) ? (int) $export_all_results['counts'][ $option['id'] ] : 0;
+	if ( $previous['total_votes'] >= 10 ) {
+		/* translators: 1: percentage, for example +12%. 2: number of days. */
+		$change_label = sprintf( _n( '%1$s vs the day before', '%1$s vs the %2$s days before', $range_days, 'kosher' ), ( $change > 0 ? '+' : '' ) . number_format_i18n( $change ) . '%', number_format_i18n( $range_days ) );
+	} else {
+		/* translators: 1: number of votes. 2: number of days. */
+		$change_label = sprintf( _n( '%1$s the day before', '%1$s in the %2$s days before', $range_days, 'kosher' ), number_format_i18n( $previous['total_votes'] ), number_format_i18n( $range_days ) );
+	}
 
-		$option_export_links[] = array(
-			'id'    => $option['id'],
+	$figures = array(
+		array(
+			'label'  => __( 'Votes', 'kosher' ),
+			'value'  => number_format_i18n( $total ),
+			'detail' => $change_label,
+			'tone'   => $change > 0 ? 'up' : ( $change < 0 ? 'down' : '' ),
+		),
+		array(
+			'label'  => __( 'Votes per day', 'kosher' ),
+			'value'  => number_format_i18n( $total / $range_days, $total && $total / $range_days < 10 ? 1 : 0 ),
+			/* translators: %s: number of days. */
+			'detail' => sprintf( _n( 'Over %s day', 'Over %s days', $range_days, 'kosher' ), number_format_i18n( $range_days ) ),
+		),
+		array(
+			'label'  => __( 'Leading answer', 'kosher' ),
+			'value'  => ! $leader ? '—' : ( $lead ? $leader['label'] : __( 'Tie', 'kosher' ) ),
+			/* translators: %s: number of votes. */
+			'detail' => $lead ? sprintf( _n( 'Ahead by %s vote', 'Ahead by %s votes', $lead, 'kosher' ), number_format_i18n( $lead ) ) : '',
+		),
+		array(
+			'label'  => __( 'Latest vote', 'kosher' ),
+			'value'  => $totals['latest_vote'] ? mysql2date( 'M j', $totals['latest_vote'] ) : '—',
+			'detail' => $totals['latest_vote'] ? mysql2date( 'g:i a', $totals['latest_vote'] ) : '',
+		),
+		array(
+			'label'  => __( 'Busiest hour', 'kosher' ),
+			'value'  => $peak_hours ? kosher_get_poll_hour_label( $peak_hours[0]['hour_of_day'] ) : '—',
+			/* translators: %s: number of votes. */
+			'detail' => $peak_hours ? sprintf( _n( '%s vote', '%s votes', (int) $peak_hours[0]['vote_count'], 'kosher' ), number_format_i18n( (int) $peak_hours[0]['vote_count'] ) ) : '',
+		),
+	);
+
+	// The chart: all votes and the two leading answers.
+	$chart_options = $total ? array_slice( array_filter( $option_totals, static fn( $option ) => $option['votes'] > 0 ), 0, 2 ) : array();
+	$timeline      = kosher_build_poll_analytics_timeline(
+		kosher_get_poll_analytics_series( $poll_id, $start, $end, $filters['group'] ),
+		$filters['group'],
+		wp_list_pluck( $chart_options, 'id' ),
+		kosher_get_poll_analytics_periods( $start, $end, $filters['group'] )
+	);
+	$series        = array(
+		array(
+			'label' => __( 'All votes', 'kosher' ),
+			'data'  => array_values( wp_list_pluck( $timeline['rows'], 'total' ) ),
+			'color' => '#7a077a',
+		),
+	);
+
+	foreach ( count( $chart_options ) > 1 ? $chart_options : array() as $index => $option ) {
+		$series[] = array(
 			'label' => $option['label'],
-			'votes' => $count,
-			'url'   => kosher_get_poll_export_url( $poll_id, $option['id'] ),
+			'data'  => array_values( wp_list_pluck( $timeline['rows'], $option['id'] ) ),
+			'color' => array( '#257de0', '#d9601a' )[ $index ],
 		);
 	}
+
+	$presets = array(
+		1   => array( __( 'Today', 'kosher' ), 'hour' ),
+		7   => array( __( '7 days', 'kosher' ), 'day' ),
+		30  => array( __( '30 days', 'kosher' ), 'day' ),
+		90  => array( __( '90 days', 'kosher' ), 'day' ),
+		365 => array( __( '12 months', 'kosher' ), 'month' ),
+	);
+	$groups  = array(
+		'hour'  => __( 'By hour', 'kosher' ),
+		'day'   => __( 'By day', 'kosher' ),
+		'month' => __( 'By month', 'kosher' ),
+		'year'  => __( 'By year', 'kosher' ),
+	);
 	?>
-	<div class="wrap kosher-admin-shell">
-		<div class="kosher-admin-hero">
-			<span class="kosher-admin-hero__eyebrow"><?php esc_html_e( 'Poll Intelligence', 'kosher' ); ?></span>
-			<h1 class="kosher-admin-hero__title"><?php echo esc_html( sprintf( __( 'Analytics: %s', 'kosher' ), get_the_title( $poll_id ) ) ); ?></h1>
-			<p class="kosher-admin-hero__text"><?php esc_html_e( 'Track how the vote is moving over time, which answer is pulling ahead, when participation spikes, and exactly who is behind the latest responses.', 'kosher' ); ?></p>
-			<?php if ( ! empty( $hero_chips ) ) : ?>
-				<div class="kosher-analytics-hero-chips">
-					<?php foreach ( $hero_chips as $chip_label ) : ?>
-						<span class="kosher-analytics-hero-chip"><?php echo esc_html( $chip_label ); ?></span>
-					<?php endforeach; ?>
+	<div class="wrap">
+		<hr class="wp-header-end" />
+		<div class="kp kp-analytics">
+			<header class="kp-header">
+				<a class="kp-header__back" href="<?php echo esc_url( kosher_get_poll_analytics_admin_url( 0 ) ); ?>" aria-label="<?php esc_attr_e( 'Back to poll analytics', 'kosher' ); ?>" title="<?php esc_attr_e( 'Back to poll analytics', 'kosher' ); ?>"><i class="dashicons dashicons-arrow-left-alt2" aria-hidden="true"></i></a>
+				<h1 class="kp-header__title"><?php echo esc_html( get_the_title( $poll ) ? get_the_title( $poll ) : __( 'Untitled poll', 'kosher' ) ); ?></h1>
+				<span class="kp-badge" data-state="<?php echo esc_attr( $state ); ?>"><?php echo esc_html( kosher_get_poll_state_label( $state ) ); ?></span>
+				<div class="kp-header__actions">
+					<a class="kp-button" href="<?php echo esc_url( get_edit_post_link( $poll_id ) ); ?>"><?php esc_html_e( 'Edit poll', 'kosher' ); ?></a>
+					<a class="kp-button kp-button--primary" href="<?php echo esc_url( kosher_get_poll_export_url( $poll_id ) ); ?>" title="<?php echo esc_attr( $export_note ); ?>"><?php esc_html_e( 'Export CSV', 'kosher' ); ?></a>
 				</div>
-			<?php endif; ?>
-			<p style="margin:14px 0 0;">
-				<a class="kosher-admin-link" href="<?php echo esc_url( get_edit_post_link( $poll_id ) ); ?>">&larr; <?php esc_html_e( 'Back to poll builder', 'kosher' ); ?></a>
-			</p>
-		</div>
+			</header>
 
-		<section class="kosher-poll-export-panel">
-			<div class="kosher-poll-export-panel__copy">
-				<span><?php esc_html_e( 'Admin Export', 'kosher' ); ?></span>
-				<h2><?php esc_html_e( 'Download the vote book', 'kosher' ); ?></h2>
-				<p><?php esc_html_e( 'Exports include option totals, vote share, voter names, voter emails, and vote timestamps. Open the CSV in Excel, Google Sheets, or Numbers.', 'kosher' ); ?></p>
-				<p class="kosher-poll-export-panel__disclaimer"><?php echo esc_html( $export_disclaimer ); ?></p>
-			</div>
-			<div class="kosher-poll-export-panel__actions">
-				<a class="button button-primary button-large" href="<?php echo esc_url( $export_all_url ); ?>">
-					<?php esc_html_e( 'Export All Votes CSV', 'kosher' ); ?>
-				</a>
-				<div class="kosher-poll-export-panel__options" aria-label="<?php esc_attr_e( 'Export one poll option', 'kosher' ); ?>">
-					<?php foreach ( $option_export_links as $export_link ) : ?>
-						<a href="<?php echo esc_url( $export_link['url'] ); ?>">
-							<strong><?php echo esc_html( $export_link['label'] ); ?></strong>
-							<span><?php echo esc_html( sprintf( _n( '%s vote', '%s votes', $export_link['votes'], 'kosher' ), number_format_i18n( $export_link['votes'] ) ) ); ?></span>
-						</a>
-					<?php endforeach; ?>
-				</div>
-			</div>
-		</section>
+			<form method="get" class="kp-filters">
+				<input type="hidden" name="post_type" value="polls" />
+				<input type="hidden" name="page" value="kosher-poll-analytics" />
+				<input type="hidden" name="poll_id" value="<?php echo esc_attr( $poll_id ); ?>" />
 
-		<form method="get" class="kosher-admin-toolbar kosher-poll-analytics__toolbar">
-			<input type="hidden" name="page" value="kosher-poll-analytics" />
-			<input type="hidden" name="post_type" value="polls" />
-			<input type="hidden" name="poll_id" value="<?php echo esc_attr( $poll_id ); ?>" />
-
-			<label>
-				<span><?php esc_html_e( 'Start date', 'kosher' ); ?></span>
-				<input type="date" name="start_date" value="<?php echo esc_attr( $filters['start_date'] ); ?>" />
-			</label>
-
-			<label>
-				<span><?php esc_html_e( 'End date', 'kosher' ); ?></span>
-				<input type="date" name="end_date" value="<?php echo esc_attr( $filters['end_date'] ); ?>" />
-			</label>
-
-			<label>
-				<span><?php esc_html_e( 'Group by', 'kosher' ); ?></span>
-				<select name="group">
-					<?php foreach ( array( 'hour' => 'Hour', 'day' => 'Day', 'month' => 'Month', 'year' => 'Year' ) as $group_key => $group_label ) : ?>
-						<option value="<?php echo esc_attr( $group_key ); ?>" <?php selected( $filters['group'], $group_key ); ?>><?php echo esc_html( $group_label ); ?></option>
-					<?php endforeach; ?>
-				</select>
-			</label>
-
-			<button type="submit" class="button button-primary"><?php esc_html_e( 'Apply Filters', 'kosher' ); ?></button>
-
-			<div class="kosher-poll-analytics__ranges">
-				<?php foreach ( $range_presets as $preset ) : ?>
+				<nav class="kp-segments" aria-label="<?php esc_attr_e( 'Date range', 'kosher' ); ?>">
 					<?php
-					$preset_start = gmdate( 'Y-m-d', strtotime( current_time( 'Y-m-d' ) . ' -' . ( $preset['days'] - 1 ) . ' days' ) );
-					$preset_url   = kosher_get_poll_analytics_admin_url(
-						$poll_id,
-						array(
-							'start_date' => $preset_start,
-							'end_date'   => current_time( 'Y-m-d' ),
-							'group'      => $preset['group'],
-						)
-					);
-					$is_active    = $filters['start_date'] === $preset_start && $filters['end_date'] === current_time( 'Y-m-d' );
-					?>
-					<a class="kosher-poll-analytics__range<?php echo $is_active ? ' is-active' : ''; ?>" href="<?php echo esc_url( $preset_url ); ?>">
-						<?php echo esc_html( $preset['label'] ); ?>
-					</a>
+					foreach ( $presets as $days => $preset ) :
+						$preset_start = gmdate( 'Y-m-d', strtotime( $today . ' -' . ( $days - 1 ) . ' days' ) );
+						$preset_url   = kosher_get_poll_analytics_admin_url(
+							$poll_id,
+							array(
+								'start_date' => $preset_start,
+								'end_date'   => $today,
+								'group'      => $preset[1],
+							)
+						);
+						?>
+						<a href="<?php echo esc_url( $preset_url ); ?>"<?php echo $start === $preset_start && $end === $today ? ' aria-current="true"' : ''; ?>><?php echo esc_html( $preset[0] ); ?></a>
+					<?php endforeach; ?>
+				</nav>
+
+				<div class="kp-filters__custom">
+					<input type="date" name="start_date" value="<?php echo esc_attr( $start ); ?>" aria-label="<?php esc_attr_e( 'Start date', 'kosher' ); ?>" />
+					<span aria-hidden="true">–</span>
+					<input type="date" name="end_date" value="<?php echo esc_attr( $end ); ?>" aria-label="<?php esc_attr_e( 'End date', 'kosher' ); ?>" />
+					<select name="group" aria-label="<?php esc_attr_e( 'Group votes', 'kosher' ); ?>">
+						<?php foreach ( $groups as $group_key => $group_label ) : ?>
+							<option value="<?php echo esc_attr( $group_key ); ?>" <?php selected( $filters['group'], $group_key ); ?>><?php echo esc_html( $group_label ); ?></option>
+						<?php endforeach; ?>
+					</select>
+					<button type="submit" class="kp-button"><?php esc_html_e( 'Apply', 'kosher' ); ?></button>
+				</div>
+			</form>
+
+			<dl class="kp-card kp-figures">
+				<?php foreach ( $figures as $figure ) : ?>
+					<div>
+						<dt><?php echo esc_html( $figure['label'] ); ?></dt>
+						<dd title="<?php echo esc_attr( $figure['value'] ); ?>"><?php echo esc_html( $figure['value'] ); ?></dd>
+						<dd class="kp-figures__detail" data-tone="<?php echo esc_attr( isset( $figure['tone'] ) ? $figure['tone'] : '' ); ?>"><?php echo esc_html( $figure['detail'] ); ?></dd>
+					</div>
 				<?php endforeach; ?>
-			</div>
-		</form>
+			</dl>
 
-		<div class="kosher-poll-analytics__summary-band">
-			<?php foreach ( $range_summary as $item ) : ?>
-				<div class="kosher-poll-analytics__summary-card">
-					<span><?php echo esc_html( $item['label'] ); ?></span>
-					<strong><?php echo esc_html( $item['value'] ); ?></strong>
-					<small><?php echo esc_html( $item['detail'] ); ?></small>
-				</div>
-			<?php endforeach; ?>
-		</div>
-
-		<div class="kosher-admin-stat-grid">
-			<?php foreach ( $summary_cards as $card ) : ?>
-				<?php
-				$change      = kosher_get_poll_analytics_change_percentage( $card['value'], $card['previous'] );
-				$change_tone = $change > 0 ? 'up' : ( $change < 0 ? 'down' : 'flat' );
-				?>
-				<div class="kosher-admin-stat">
-					<div class="kosher-admin-stat__top">
-						<span class="kosher-admin-stat__icon"><i class="bi <?php echo esc_attr( $card['icon'] ); ?>" aria-hidden="true"></i></span>
-						<span class="kosher-admin-stat__label"><?php echo esc_html( $card['label'] ); ?></span>
-					</div>
-					<span class="kosher-admin-stat__value js-kosher-poll-analytics-counter" data-target="<?php echo esc_attr( $card['value'] ); ?>">0</span>
-					<span class="kosher-admin-stat__change kosher-admin-stat__change--<?php echo esc_attr( $change_tone ); ?>">
-						<?php echo esc_html( sprintf( '%s%.0f%% vs previous range', $change > 0 ? '+' : '', $change ) ); ?>
-					</span>
-				</div>
-			<?php endforeach; ?>
-		</div>
-
-		<div class="kosher-analytics-insights">
-			<?php foreach ( $insights as $insight ) : ?>
-				<div class="kosher-analytics-insight">
-					<div class="kosher-analytics-insight__icon"><i class="bi <?php echo esc_attr( $insight['icon'] ); ?>" aria-hidden="true"></i></div>
-					<span class="kosher-analytics-insight__eyebrow"><?php echo esc_html( $insight['eyebrow'] ); ?></span>
-					<strong class="kosher-analytics-insight__value"><?php echo esc_html( $insight['value'] ); ?></strong>
-					<p class="kosher-analytics-insight__detail"><?php echo esc_html( $insight['detail'] ); ?></p>
-				</div>
-			<?php endforeach; ?>
-		</div>
-
-		<div class="kosher-analytics-dashboard">
-			<div class="kosher-analytics-grid">
-				<section class="kosher-analytics-panel kosher-analytics-panel--hero">
-					<div class="kosher-analytics-panel__header">
-						<div>
-							<h2><?php esc_html_e( 'Vote Momentum', 'kosher' ); ?></h2>
-							<p><?php esc_html_e( 'See how overall voting is trending, then compare that movement with the strongest answer choices in the current range.', 'kosher' ); ?></p>
-						</div>
-						<div id="kosher-poll-analytics-legend" class="kosher-analytics-legend"></div>
-					</div>
-					<div class="kosher-poll-analytics__panel-tip"><?php esc_html_e( 'Tip: click legend chips to isolate a line, then hover the chart to inspect each point in the selected range.', 'kosher' ); ?></div>
-					<div id="kosher-poll-analytics-timeline-chart" class="kosher-analytics-chart"></div>
-				</section>
-
-				<section class="kosher-analytics-panel">
-					<div class="kosher-analytics-panel__header">
-						<div>
-							<h2><?php esc_html_e( 'Option Mix', 'kosher' ); ?></h2>
-							<p><?php esc_html_e( 'A clean snapshot of how the audience is distributing its votes across the current answer set.', 'kosher' ); ?></p>
-						</div>
-					</div>
-					<div class="kosher-analytics-donut-wrap">
-						<div id="kosher-poll-analytics-option-mix-chart" class="kosher-analytics-chart kosher-analytics-chart--donut"></div>
-						<div class="kosher-analytics-donut-center">
-							<span><?php echo esc_html( number_format_i18n( $totals['total_votes'] ) ); ?></span>
-							<small><?php esc_html_e( 'Votes in range', 'kosher' ); ?></small>
-						</div>
-					</div>
-					<div id="kosher-poll-analytics-option-mix-list" class="kosher-analytics-list"></div>
-				</section>
-			</div>
-
-			<div class="kosher-analytics-grid">
-				<section class="kosher-analytics-panel">
-					<div class="kosher-analytics-panel__header">
-						<div>
-							<h2><?php esc_html_e( 'Option Performance', 'kosher' ); ?></h2>
-							<p><?php esc_html_e( 'Compare each option’s turnout to quickly understand which answers are resonating most strongly.', 'kosher' ); ?></p>
-						</div>
-					</div>
-					<div id="kosher-poll-analytics-option-bars-chart" class="kosher-analytics-chart kosher-analytics-chart--bars"></div>
-				</section>
-
-				<section class="kosher-analytics-panel">
-					<div class="kosher-analytics-panel__header">
-						<div>
-							<h2><?php esc_html_e( 'Peak Voting Hours', 'kosher' ); ?></h2>
-							<p><?php esc_html_e( 'Understand which hours are producing the strongest bursts of participation in this range.', 'kosher' ); ?></p>
-						</div>
-					</div>
-					<div id="kosher-poll-analytics-peak-hours-chart" class="kosher-analytics-chart kosher-analytics-chart--bars"></div>
-				</section>
-			</div>
-
-			<div class="kosher-analytics-grid">
-				<section class="kosher-analytics-panel">
-					<div class="kosher-analytics-panel__header">
-						<div>
-							<h2><?php esc_html_e( 'Latest Voters', 'kosher' ); ?></h2>
-							<p><?php esc_html_e( 'The freshest people behind the poll, including the option they chose and when they cast the vote.', 'kosher' ); ?></p>
-						</div>
-					</div>
-					<div class="kosher-poll-analytics__voters">
-						<?php if ( ! empty( $recent_voters ) ) : ?>
-							<?php foreach ( $recent_voters as $voter ) : ?>
-								<div class="kosher-poll-analytics__voter">
-									<?php if ( ! empty( $voter['avatar'] ) ) : ?>
-										<img src="<?php echo esc_url( $voter['avatar'] ); ?>" alt="<?php echo esc_attr( $voter['name'] ); ?>" loading="lazy" />
-									<?php endif; ?>
-									<div>
-										<strong><?php echo esc_html( $voter['name'] ); ?></strong>
-										<span><?php echo esc_html( $voter['option_label'] ); ?></span>
-										<?php if ( ! empty( $voter['email'] ) ) : ?>
-											<a class="kosher-poll-analytics__voter-email" href="mailto:<?php echo esc_attr( $voter['email'] ); ?>"><?php echo esc_html( $voter['email'] ); ?></a>
-										<?php endif; ?>
-									</div>
-									<div class="kosher-poll-analytics__voter-meta">
-										<small><?php echo esc_html( $voter['voted_at'] ); ?></small>
-										<?php if ( ! empty( $voter['profile'] ) ) : ?>
-											<a href="<?php echo esc_url( $voter['profile'] ); ?>" target="_blank" rel="noreferrer"><?php esc_html_e( 'Profile', 'kosher' ); ?></a>
-										<?php endif; ?>
-									</div>
-								</div>
-							<?php endforeach; ?>
-						<?php else : ?>
-							<div class="kosher-analytics-empty"><?php esc_html_e( 'No voters in this range yet.', 'kosher' ); ?></div>
-						<?php endif; ?>
+			<?php if ( ! $total ) : ?>
+				<section class="kp-card">
+					<div class="kp-card__body kp-card__body--alone">
+						<p class="kp-empty">
+							<?php
+							if ( $all_votes['total'] ) {
+								/* translators: %s: number of votes. */
+								echo esc_html( sprintf( _n( 'No votes in this range. The poll has %s vote in total, so try a longer range.', 'No votes in this range. The poll has %s votes in total, so try a longer range.', $all_votes['total'], 'kosher' ), number_format_i18n( $all_votes['total'] ) ) );
+							} else {
+								esc_html_e( 'No votes yet. Results show here after the first vote.', 'kosher' );
+							}
+							?>
+						</p>
 					</div>
 				</section>
-
-				<section class="kosher-analytics-panel kosher-admin-table">
-					<div class="kosher-analytics-panel__header">
-						<div>
-							<h2><?php esc_html_e( 'Answer Table', 'kosher' ); ?></h2>
-							<p><?php esc_html_e( 'A direct breakdown of votes, share, and the last response captured for each option.', 'kosher' ); ?></p>
-						</div>
+			<?php else : ?>
+				<section class="kp-card">
+					<div class="kp-card__head">
+						<h2><?php esc_html_e( 'Votes over time', 'kosher' ); ?></h2>
+						<div class="kp-legend js-kosher-poll-legend"></div>
 					</div>
-					<table class="widefat striped">
+					<div class="kp-chart js-kosher-poll-chart" role="img" aria-label="<?php echo esc_attr( sprintf( /* translators: 1: number of votes. 2: dates. */ __( '%1$s votes, %2$s', 'kosher' ), number_format_i18n( $total ), $range_label ) ); ?>"></div>
+				</section>
+
+				<section class="kp-card">
+					<div class="kp-card__head">
+						<h2><?php esc_html_e( 'Results by answer', 'kosher' ); ?></h2>
+						<span class="kp-help"><?php echo esc_html( $range_label ); ?></span>
+					</div>
+					<table class="kp-table">
 						<thead>
 							<tr>
-								<th><?php esc_html_e( 'Option', 'kosher' ); ?></th>
-								<th><?php esc_html_e( 'Votes', 'kosher' ); ?></th>
-								<th><?php esc_html_e( 'Share', 'kosher' ); ?></th>
-								<th><?php esc_html_e( 'Latest Vote', 'kosher' ); ?></th>
+								<th scope="col"><?php esc_html_e( 'Answer', 'kosher' ); ?></th>
+								<th scope="col" class="is-bar is-extra"><span class="screen-reader-text"><?php esc_html_e( 'Chart', 'kosher' ); ?></span></th>
+								<th scope="col" class="is-number"><?php esc_html_e( 'Votes', 'kosher' ); ?></th>
+								<th scope="col" class="is-number"><?php esc_html_e( 'Share', 'kosher' ); ?></th>
+								<th scope="col" class="is-extra"><?php esc_html_e( 'Latest vote', 'kosher' ); ?></th>
+								<th scope="col"><span class="screen-reader-text"><?php esc_html_e( 'Export', 'kosher' ); ?></span></th>
 							</tr>
 						</thead>
 						<tbody>
-							<?php if ( ! empty( $option_totals ) ) : ?>
-								<?php foreach ( $option_totals as $option_total ) : ?>
-									<?php $share = $totals['total_votes'] ? ( $option_total['votes'] / $totals['total_votes'] ) * 100 : 0; ?>
-									<tr>
-										<td><?php echo esc_html( $option_total['label'] ); ?></td>
-										<td><?php echo esc_html( number_format_i18n( $option_total['votes'] ) ); ?></td>
-										<td><?php echo esc_html( number_format_i18n( $share, 1 ) ); ?>%</td>
-										<td><?php echo esc_html( $option_total['latest_vote'] ? mysql2date( 'M j, Y g:i a', $option_total['latest_vote'] ) : '—' ); ?></td>
-									</tr>
-								<?php endforeach; ?>
-							<?php else : ?>
+							<?php foreach ( $option_totals as $option ) : ?>
+								<?php $share = $option['votes'] / $total * 100; ?>
 								<tr>
-									<td colspan="4"><?php esc_html_e( 'No option performance data is available for this range yet.', 'kosher' ); ?></td>
+									<td><?php echo esc_html( $option['label'] ); ?></td>
+									<td class="is-bar is-extra"><span class="kp-bar" aria-hidden="true"><span style="width:<?php echo esc_attr( round( $share, 2 ) ); ?>%"></span></span></td>
+									<td class="is-number"><?php echo esc_html( number_format_i18n( $option['votes'] ) ); ?></td>
+									<td class="is-number"><strong><?php echo esc_html( number_format_i18n( $share, 1 ) ); ?>%</strong></td>
+									<td class="is-extra"><?php echo esc_html( $option['latest_vote'] ? mysql2date( 'M j, Y g:i a', $option['latest_vote'] ) : '—' ); ?></td>
+									<td class="is-action">
+										<?php if ( isset( $option_labels[ $option['id'] ] ) && ! empty( $all_votes['counts'][ $option['id'] ] ) ) : ?>
+											<a href="<?php echo esc_url( kosher_get_poll_export_url( $poll_id, $option['id'] ) ); ?>" title="<?php echo esc_attr( __( 'Downloads every vote for this answer, not only this range.', 'kosher' ) . ' ' . $export_note ); ?>" aria-label="<?php echo esc_attr( sprintf( /* translators: %s: answer. */ __( 'Export votes for %s', 'kosher' ), $option['label'] ) ); ?>"><?php esc_html_e( 'CSV', 'kosher' ); ?></a>
+										<?php endif; ?>
+									</td>
 								</tr>
-							<?php endif; ?>
+							<?php endforeach; ?>
 						</tbody>
 					</table>
 				</section>
-			</div>
+
+				<div class="kp-columns kp-columns--wide">
+					<section class="kp-card">
+						<div class="kp-card__head"><h2><?php esc_html_e( 'Latest voters', 'kosher' ); ?></h2></div>
+						<div class="kp-people">
+							<?php
+							foreach ( $recent_voters as $voter ) {
+								kosher_render_poll_person( $voter, $voter['option_label'] );
+							}
+							?>
+						</div>
+					</section>
+
+					<section class="kp-card">
+						<div class="kp-card__head"><h2><?php esc_html_e( 'Busiest hours', 'kosher' ); ?></h2></div>
+						<ul class="kp-hours">
+							<?php foreach ( $peak_hours as $hour ) : ?>
+								<li>
+									<span><?php echo esc_html( kosher_get_poll_hour_label( $hour['hour_of_day'] ) ); ?></span>
+									<span class="kp-bar" aria-hidden="true"><span style="width:<?php echo esc_attr( round( $hour['vote_count'] / $peak_hours[0]['vote_count'] * 100, 2 ) ); ?>%"></span></span>
+									<span><?php echo esc_html( number_format_i18n( (int) $hour['vote_count'] ) ); ?></span>
+								</li>
+							<?php endforeach; ?>
+						</ul>
+					</section>
+				</div>
+			<?php endif; ?>
 		</div>
 	</div>
 	<script>
-		window.kosherPollAnalyticsDashboard = <?php echo wp_json_encode(
-			array(
-				'timeline' => array(
-					'labels'   => $timeline['labels'],
-					'datasets' => $dashboard_datasets,
-				),
-				'optionMix'  => $option_mix,
-				'optionBars' => $option_mix,
-				'peakHours'  => $peak_hours_chart,
-			)
-		); ?>;
+		window.kosherPollAnalytics = <?php echo wp_json_encode( array( 'labels' => $timeline['labels'], 'series' => $total ? $series : array() ), JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 	</script>
 	<?php
 }

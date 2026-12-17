@@ -4,26 +4,19 @@ Created by **Moshe Ben-David**.
 
 ## Overview
 
-This WordPress plugin adds a complete polling system that can be installed on any compatible WordPress website. It includes poll creation, frontend voting, analytics, CSV exports, shortcode embedding, and a guided admin workflow.
+This WordPress plugin adds a complete polling system that can be installed on any compatible WordPress website. It includes poll creation, frontend voting, analytics, CSV exports, and shortcode embedding.
 
 ## Features
 
 - Custom Polls post type for creating and managing polls.
 - Native admin poll builder with a focused editing interface.
-- Guided tour for first-time poll creation.
-- Reusable Guide Tour button so admins can replay the walkthrough anytime.
 - Poll question uses the post title for a simple editorial workflow.
 - Supporting copy field for poll context.
 - Optional start and end date controls.
-- Custom answer options with labels and descriptions.
-- Preset answer templates:
-  - Yes / No
-  - 3 Choices
-  - Sentiment
-- Drag-and-drop option ordering.
-- Duplicate and remove option actions.
-- Launch checklist to help admins prepare polls for publishing.
-- Live preview panel while building the poll.
+- One text box for the answers: type or paste them all, one answer per line. Blank lines are ignored.
+- Votes stay with an answer when it is reworded or moved. The editor says when a change drops votes.
+- Live preview of the real front-end card with the site's styles, at desktop and mobile width.
+- Save buttons that stay in view, with "Publish & add another" for creating several polls in a row.
 - Poll state handling:
   - Draft
   - Scheduled
@@ -62,19 +55,16 @@ This WordPress plugin adds a complete polling system that can be installed on an
 - Date range filters for analytics.
 - Group analytics by hour, day, month, or year.
 - Preset analytics ranges:
-  - 1D
-  - 7D
-  - 30D
-  - 90D
-  - 12M
-- Vote momentum chart.
-- Option mix chart.
-- Option performance chart.
-- Peak voting hours chart.
-- Latest voters panel.
-- Vote breakdown table.
-- Sidebar analytics summary on the poll edit screen.
-- Voter analytics grouped by option.
+  - Today
+  - 7 days
+  - 30 days
+  - 90 days
+  - 12 months
+- Votes over time chart, with the two leading answers.
+- Results by answer: votes, share, latest vote, and a CSV for each answer.
+- Busiest hours.
+- Latest voters.
+- Votes and voters of each answer on the poll edit screen.
 - Pagination for long voter lists.
 - CSV export for all votes.
 - CSV export for one specific option.
@@ -91,27 +81,23 @@ This WordPress plugin adds a complete polling system that can be installed on an
   - Open polls note that users can still change votes.
   - Closed polls note that report votes are final.
 - One-click shortcode copy UI.
-- Copy confirmation alert.
 - Portable frontend styling scoped to the plugin wrapper.
 - Frontend JavaScript binds only inside plugin-owned poll markup.
 - Duplicate JS initialization protection.
-- Plugin-owned admin and analytics styles.
+- One shared admin style for the editor and the analytics (`assets/css/polls-ui.css`), matching the recipe and episode editors.
 - No dependency on a specific theme stylesheet for public poll rendering.
 
 ## Admin Workflow
 
 1. Go to **Polls** in the WordPress admin.
-2. Click **Add New**.
-3. Use the title field as the poll question.
-4. Add supporting copy and optional schedule dates.
-5. Choose a preset or click **Add Option** to create custom answers.
-6. Edit, duplicate, remove, and reorder answer options.
-7. Review the live preview.
-8. Check the launch checklist.
-9. Publish the poll.
-10. Copy the single-poll shortcode.
-11. Place the shortcode in any post or page.
-12. Review analytics and export reports as needed.
+2. Click **Add Poll**.
+3. Type the poll question in the **Question** field.
+4. Paste the answers, one per line.
+5. Check the live preview, on desktop and mobile.
+6. Open **Options** for supporting text, dates, linked content, or result display.
+7. Click **Publish**, or **Publish & add another** to continue with a new poll.
+8. Copy the single-poll shortcode and place it in any post or page.
+9. Review analytics and export reports as needed.
 
 ## Shortcodes
 
@@ -143,16 +129,14 @@ Use this to display a collection of active polls.
 
 Each poll includes a dedicated analytics dashboard with:
 
-- Total votes.
-- Unique voters.
-- Active options.
-- Leading option.
-- Vote momentum over time.
-- Option distribution.
-- Option-by-option performance.
-- Peak voting hours.
-- Latest voter activity.
-- Current vote breakdown.
+- Votes, compared with the same number of days before.
+- Votes per day.
+- Leading answer and its lead.
+- Latest vote.
+- Busiest hours.
+- Votes over time.
+- Results by answer.
+- Latest voters.
 
 ## Exports
 

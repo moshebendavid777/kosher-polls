@@ -65,6 +65,7 @@
 }
 
 .kosher-polls__title {
+  font-family: "Spectral", serif;
   margin: 0 0 32px;
   color: #07171d;
   font-weight: 600;
@@ -77,6 +78,11 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 24px;
+}
+
+.kosher-polls__grid--single {
+  grid-template-columns: minmax(0, 380px);
+  justify-content: center;
 }
 
 .kosher-poll-card {
@@ -97,9 +103,9 @@
 
 .kosher-poll-card__surface {
   display: grid;
-  gap: 22px;
+  gap: 0;
   height: 100%;
-  padding: 24px;
+  padding: 12px;
   border: 1px solid var(--poll-line);
   border-radius: 6px;
 }
@@ -109,18 +115,19 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 16px;
   align-items: start;
+  margin-bottom: 10px;
 }
 
 .kosher-poll-card__intro,
 .kosher-poll-card__summary {
   display: grid;
-  gap: 10px;
+  gap: 1px;
 }
 
 .kosher-poll-card__title {
   margin: 0;
   color: var(--poll-ink);
-  font-size: 1.5rem;
+  font-size: 18px;
   line-height: 1.15;
 }
 
@@ -129,6 +136,34 @@
   color: #7c7771;
   font-size: 0.96rem;
   line-height: 1.4;
+}
+
+.kosher-poll-card__alert {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(30, 126, 52, 0.24);
+  border-radius: 8px;
+  background: rgba(30, 126, 52, 0.09);
+  color: #175c28;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.kosher-poll-card__alert.is-loading {
+  border-color: rgba(122, 20, 122, 0.2);
+  background: rgba(122, 20, 122, 0.07);
+  color: var(--poll-accent);
+}
+
+.kosher-poll-card__alert.is-error {
+  border-color: rgba(181, 39, 45, 0.25);
+  background: rgba(181, 39, 45, 0.08);
+  color: #8d1f24;
+}
+
+.kosher-poll-card__alert[hidden] {
+  display: none;
 }
 
 .kosher-poll-card__description {
@@ -193,6 +228,89 @@
   color: var(--poll-muted);
 }
 
+.kosher-poll-card__signin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin: 0 0 10px;
+  padding: 12px 12px 12px 14px;
+  border-radius: 10px;
+  background: #f7eef7;
+  text-align: left;
+  container-type: inline-size;
+}
+
+.kosher-poll-card__signin-icon {
+  display: grid;
+  flex: 0 0 34px;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--poll-accent);
+}
+
+.kosher-poll-card__signin-text {
+  display: grid;
+  flex: 1 1 140px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.kosher-poll-card__signin-text strong {
+  color: var(--poll-ink);
+  font-size: 0.94rem;
+  font-weight: 700;
+}
+
+.kosher-poll-card__signin-text span {
+  color: var(--poll-muted);
+  font-size: 0.84rem;
+}
+
+.kosher-poll-card__signin-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--poll-accent);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1;
+  text-decoration: none;
+  transition: background 0.2s ease;
+}
+
+.kosher-poll-card__signin-button:hover,
+.kosher-poll-card__signin-button:focus-visible {
+  background: #5c0f5c;
+  color: #fff;
+}
+
+.kosher-poll-card__signin-button:focus-visible {
+  outline: 2px solid var(--poll-accent);
+  outline-offset: 2px;
+}
+
+/* No room for the button beside the text: it takes the full width below. */
+@container (max-width: 320px) {
+  .kosher-poll-card__signin-button {
+    flex-basis: 100%;
+  }
+}
+
+/* A visitor who is logged out goes to the login from an answer too. */
+.kosher-poll-card[data-login-url] .kosher-poll-option:hover {
+  transform: none;
+  box-shadow: none;
+}
+
 .kosher-poll-card__cta,
 .kosher-poll-card__submit {
   display: inline-flex;
@@ -232,13 +350,13 @@
 .kosher-poll-card__form,
 .kosher-poll-card__options {
   display: grid;
-  gap: 16px;
+  gap: 5px;
 }
 
 .kosher-poll-option {
   display: grid;
-  gap: 14px;
-  padding: 24px 22px;
+  gap: 5px;
+  padding: 9px;
   border: 1px solid rgba(36, 29, 32, 0.08);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.92);
@@ -287,10 +405,10 @@
 }
 
 .kosher-poll-option__label-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
   align-items: center;
   gap: 14px;
-  flex-wrap: wrap;
 }
 
 .kosher-poll-option__icon {
@@ -320,10 +438,13 @@
 }
 
 .kosher-poll-option__label {
+  min-width: 0;
   color: var(--poll-ink);
-  font-size: 1.05rem;
+  font-size: 14px;
   font-weight: 700;
   line-height: 1.4;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .kosher-poll-option__description {
@@ -335,15 +456,24 @@
 .kosher-poll-option__status {
   display: inline-flex;
   align-items: center;
-  min-height: 28px;
-  padding: 0 12px;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  margin-left: auto;
+  padding: 0;
   border-radius: 999px;
   background: rgba(122, 20, 122, 0.12);
   color: var(--poll-accent);
-  font-size: 0.78rem;
+  font-size: 0;
   font-weight: 800;
   letter-spacing: 0.02em;
   text-transform: uppercase;
+}
+
+.kosher-poll-option__status .bi {
+  font-size: 14px;
+  line-height: 1;
 }
 
 .kosher-poll-option__status[hidden] {
@@ -397,19 +527,22 @@
   min-width: 0;
 }
 
-.kosher-poll-option__avatars img {
+.kosher-polls-plugin .kosher-poll-option__avatars img {
+  display: block;
+  flex: 0 0 26px;
   width: 26px;
+  min-width: 26px;
+  max-width: 26px;
   height: 26px;
-  border-radius: 50%;
+  min-height: 26px;
+  max-height: 26px;
+  margin-left: -8px;
+  border: 2px solid #fff;
+  border-radius: 999px;
   object-fit: cover;
 }
 
-.kosher-poll-option__avatars img {
-  margin-left: -8px;
-  border: 2px solid #fff;
-}
-
-.kosher-poll-option__avatars img:first-child {
+.kosher-polls-plugin .kosher-poll-option__avatars img:first-child {
   margin-left: 0;
 }
 
@@ -464,15 +597,6 @@
     margin: 56px 0;
   }
 
-  .kosher-poll-card__surface {
-    padding: 20px;
-    border-radius: 24px;
-  }
-
-  .kosher-poll-option {
-    padding: 18px 16px;
-  }
-
   .kosher-poll-option__head,
   .kosher-poll-option__meta,
   .kosher-poll-card__footer {
@@ -482,6 +606,11 @@
 
   .kosher-poll-option__meta-left {
     width: 100%;
+  }
+
+  .kosher-poll-card__results-toggle {
+    margin-top: 14px;
+    min-height: 34px;
   }
 }
 

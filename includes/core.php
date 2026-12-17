@@ -207,6 +207,94 @@ function kosher_sanitize_poll_options( $raw_options ) {
 }
 
 /**
+ * Turn the answers text box into poll options: one answer per nonempty line.
+ *
+ * Votes are stored by option ID, so an answer that was already saved keeps its ID when its line
+ * is moved or reworded. A line is matched to a saved answer by the same text, then by similar
+ * text, then, in a list of the same length, by the same position. Any other line becomes a new answer.
+ *
+ * @param string                            $text    Text box value, unslashed.
+ * @param array<int, array<string, string>> $current Options saved now.
+ * @return array<int, array<string, string>>
+ */
+function kosher_get_poll_options_from_text( $text, $current = array() ) {
+	$labels = array();
+
+	foreach ( preg_split( '/\r\n|\r|\n/', (string) $text ) as $line ) {
+		// Lines copied from documents can look blank but hold invisible spaces.
+		$line = preg_replace( '/^[\s\x{00A0}\x{200B}\x{FEFF}]+|[\s\x{00A0}\x{200B}\x{FEFF}]+$/u', '', wp_check_invalid_utf8( $line ) );
+		$line = sanitize_text_field( (string) $line );
+
+		if ( '' !== $line ) {
+			$labels[] = $line;
+		}
+	}
+
+	$current = array_values( $current );
+	$matches = array();
+	$find    = static function ( $index, $is_match ) use ( &$matches, $current ) {
+		foreach ( $current as $key => $option ) {
+			if ( ! isset( $matches[ $index ] ) && ! in_array( $key, $matches, true ) && $is_match( $key, $option ) ) {
+				$matches[ $index ] = $key;
+			}
+		}
+	};
+
+	foreach ( $labels as $index => $label ) {
+		$find(
+			$index,
+			static function ( $key, $option ) use ( $label ) {
+				return $option['label'] === $label;
+			}
+		);
+	}
+
+	foreach ( $labels as $index => $label ) {
+		$find(
+			$index,
+			static function ( $key, $option ) use ( $label ) {
+				similar_text( strtolower( $option['label'] ), strtolower( $label ), $percent );
+
+				return $percent >= 70;
+			}
+		);
+	}
+
+	foreach ( $labels as $index => $label ) {
+		$find(
+			$index,
+			static function ( $key ) use ( $index, $labels, $current ) {
+				return $key === $index && count( $labels ) === count( $current );
+			}
+		);
+	}
+
+	$options = array();
+
+	foreach ( $labels as $index => $label ) {
+		$saved     = isset( $matches[ $index ] ) ? $current[ $matches[ $index ] ] : array();
+		$options[] = array(
+			// No hyphen: kosher_resolve_poll_option_id() reads the part before one as a label.
+			'id'          => isset( $saved['id'] ) ? $saved['id'] : 'a' . strtolower( wp_generate_password( 12, false ) ),
+			'label'       => $label,
+			'description' => isset( $saved['description'] ) ? $saved['description'] : '',
+		);
+	}
+
+	return $options;
+}
+
+/**
+ * Return poll options as text for the answers text box.
+ *
+ * @param array<int, array<string, string>> $options Poll options.
+ * @return string
+ */
+function kosher_get_poll_options_text( $options ) {
+	return implode( "\n", array_map( 'wp_specialchars_decode', wp_list_pluck( $options, 'label' ) ) );
+}
+
+/**
  * Return poll settings, with a fallback to legacy ACF values.
  *
  * @param int $poll_id Poll post ID.
@@ -261,7 +349,7 @@ function kosher_get_poll_settings( $poll_id ) {
 		'context_type'         => $context_type,
 		'context_post_id'      => $context_post_id,
 		'hide_meta_left'       => in_array( (string) get_post_meta( $poll_id, $keys['hide_meta_left'], true ), array( '1', 'true', 'yes', 'on' ), true ),
-		'hide_results_on_load' => in_array( (string) get_post_meta( $poll_id, $keys['hide_results_on_load'], true ), array( '1', 'true', 'yes', 'on' ), true ),
+		'hide_results_on_load' => ! metadata_exists( 'post', $poll_id, $keys['hide_results_on_load'] ) || in_array( (string) get_post_meta( $poll_id, $keys['hide_results_on_load'], true ), array( '1', 'true', 'yes', 'on' ), true ),
 	);
 }
 
@@ -351,6 +439,71 @@ function kosher_get_poll_context_post( $poll_id ) {
 }
 
 /**
+ * Whether an editor closed this poll. Votes and results stay.
+ *
+ * @param int $poll_id Poll post ID.
+ * @return bool
+ */
+function kosher_is_poll_closed_by_hand( $poll_id ) {
+	return '' !== (string) get_post_meta( $poll_id, '_kosher_poll_closed_at', true );
+}
+
+/**
+ * Close a poll for voting. It stays published, so pages that contain it show the final results.
+ *
+ * @param int $poll_id Poll post ID.
+ * @return void
+ */
+function kosher_close_poll( $poll_id ) {
+	if ( ! kosher_is_poll_closed_by_hand( $poll_id ) ) {
+		update_post_meta( $poll_id, '_kosher_poll_closed_at', current_time( 'mysql' ) );
+		kosher_refresh_pages_with_poll( $poll_id );
+	}
+}
+
+/**
+ * Open a closed poll again. An end date that has passed is removed, or the poll would stay closed.
+ *
+ * @param int $poll_id Poll post ID.
+ * @return void
+ */
+function kosher_reopen_poll( $poll_id ) {
+	$keys = kosher_get_poll_meta_keys();
+	$end  = (string) get_post_meta( $poll_id, $keys['end'], true );
+
+	delete_post_meta( $poll_id, '_kosher_poll_closed_at' );
+
+	if ( '' !== $end && strtotime( $end ) < current_time( 'timestamp' ) ) {
+		update_post_meta( $poll_id, $keys['end'], '' );
+	}
+
+	kosher_refresh_pages_with_poll( $poll_id );
+}
+
+/**
+ * Let caches know that the poll changed.
+ *
+ * @param int $poll_id Poll post ID.
+ * @return void
+ */
+function kosher_refresh_pages_with_poll( $poll_id ) {
+	clean_post_cache( $poll_id );
+
+	$front_page = (int) get_option( 'page_on_front' );
+
+	if ( $front_page ) {
+		clean_post_cache( $front_page );
+	}
+
+	/**
+	 * Fires when voting on a poll was closed or opened.
+	 *
+	 * @param int $poll_id Poll post ID.
+	 */
+	do_action( 'kosher_poll_voting_changed', $poll_id );
+}
+
+/**
  * Return the current poll state.
  *
  * @param int $poll_id Poll post ID.
@@ -362,6 +515,10 @@ function kosher_get_poll_state( $poll_id ) {
 
 	if ( ! $post instanceof WP_Post || 'publish' !== $post->post_status ) {
 		return 'draft';
+	}
+
+	if ( kosher_is_poll_closed_by_hand( $poll_id ) ) {
+		return 'closed';
 	}
 
 	$now = current_time( 'timestamp' );
@@ -568,6 +725,18 @@ function kosher_get_poll_results_bundle( $poll_id, $include_voters = true ) {
 		$rows = kosher_get_poll_legacy_vote_rows( $poll_id, $include_voters );
 	}
 
+	if ( $include_voters && $rows ) {
+		$voter_user_ids = array_values(
+			array_unique(
+				array_filter( array_map( 'absint', wp_list_pluck( $rows, 'user_id' ) ) )
+			)
+		);
+
+		if ( $voter_user_ids ) {
+			cache_users( $voter_user_ids );
+		}
+	}
+
 	foreach ( $rows as $row ) {
 		$option_id = kosher_resolve_poll_option_id( (string) $row['option_value'], $options );
 
@@ -603,6 +772,21 @@ function kosher_get_poll_results_bundle( $poll_id, $include_voters = true ) {
 		'counts' => $counts,
 		'total'  => $total,
 		'voters' => $voters,
+	);
+}
+
+/**
+ * Return what visitors may see of a voter: the picture and the name next to it.
+ *
+ * Anyone can request a poll's public data, so emails and user IDs must never be in it.
+ *
+ * @param array<string, mixed> $voter Voter row.
+ * @return array<string, string>
+ */
+function kosher_get_poll_public_voter( $voter ) {
+	return array(
+		'name'   => isset( $voter['name'] ) ? (string) $voter['name'] : '',
+		'avatar' => isset( $voter['avatar'] ) ? (string) $voter['avatar'] : '',
 	);
 }
 
@@ -648,8 +832,7 @@ function kosher_get_poll_public_payload( $poll_id ) {
 			'countLabel'  => sprintf( _n( '%s vote', '%s votes', $count, 'kosher' ), number_format_i18n( $count ) ),
 			'percent'     => $percent,
 			'isUserVote'  => $user_vote === $option['id'],
-			'voters'      => array_slice( $voters, 0, 12 ),
-			'avatarStack' => array_slice( $voters, 0, 3 ),
+			'avatarStack' => array_map( 'kosher_get_poll_public_voter', array_slice( $voters, 0, 3 ) ),
 		);
 	}
 
@@ -658,7 +841,8 @@ function kosher_get_poll_public_payload( $poll_id ) {
 		'title'             => get_the_title( $poll_id ),
 		'description'       => $settings['description'],
 		'hideMetaLeft'      => ! empty( $settings['hide_meta_left'] ),
-		'hideResultsOnLoad' => ! empty( $settings['hide_results_on_load'] ),
+		// The final results of a closed poll are always shown.
+		'hideResultsOnLoad' => ! empty( $settings['hide_results_on_load'] ) && 'closed' !== $state,
 		'totalVotes'        => (int) $results['total'],
 		'canVote'           => $can_vote,
 		'cannotVoteReason' => $cannot_vote_reason,
@@ -688,9 +872,20 @@ function kosher_get_poll_public_payload( $poll_id ) {
 function kosher_get_poll_markup( $poll_id ) {
 	kosher_enqueue_poll_assets();
 
-	$payload              = kosher_get_poll_public_payload( $poll_id );
+	return kosher_render_poll_card( kosher_get_poll_public_payload( $poll_id ) );
+}
+
+/**
+ * Render the poll card from its data. The editor preview uses this too, so both always match.
+ *
+ * @param array<string, mixed> $payload Data from kosher_get_poll_public_payload().
+ * @return string
+ */
+function kosher_render_poll_card( $payload ) {
 	$can_vote             = ! empty( $payload['canVote'] );
-	$login_url            = function_exists( 'kosher_get_auth_url' ) ? kosher_get_auth_url( 'login' ) : wp_login_url( get_permalink() );
+	// Back to the page the visitor is on. In a list of posts get_permalink() is some other post.
+	$return_url           = wp_doing_ajax() ? (string) wp_get_referer() : home_url( add_query_arg( array() ) );
+	$login_url            = wp_login_url( $return_url ? $return_url : home_url( '/' ) );
 	$hide_results_on_load = ! empty( $payload['hideResultsOnLoad'] );
 
 	ob_start();
@@ -703,11 +898,15 @@ function kosher_get_poll_markup( $poll_id ) {
 		data-can-vote="<?php echo $payload['canVote'] ? 'true' : 'false'; ?>"
 		data-hide-results-on-load="<?php echo $hide_results_on_load ? 'true' : 'false'; ?>"
 		data-results-visible="<?php echo $hide_results_on_load ? 'false' : 'true'; ?>"
+		<?php echo is_user_logged_in() || 'active' !== $payload['state'] ? '' : 'data-login-url="' . esc_url( $login_url ) . '"'; ?>
 	>
 		<div class="kosher-poll-card__surface">
 			<div class="kosher-poll-card__header">
 				<div class="kosher-poll-card__intro">
 					<h3 class="kosher-poll-card__title"><?php echo esc_html( $payload['title'] ); ?></h3>
+					<?php if ( ! empty( $payload['description'] ) ) : ?>
+						<p class="kosher-poll-card__description"><?php echo esc_html( $payload['description'] ); ?></p>
+					<?php endif; ?>
 					<p class="kosher-poll-card__notification js-kosher-poll-message">
 						<?php
 						if ( $payload['hasVoted'] ) {
@@ -719,9 +918,6 @@ function kosher_get_poll_markup( $poll_id ) {
 						}
 						?>
 					</p>
-					<?php if ( ! empty( $payload['description'] ) ) : ?>
-						<p class="kosher-poll-card__description"><?php echo esc_html( $payload['description'] ); ?></p>
-					<?php endif; ?>
 					<?php if ( ! empty( $payload['contextPost'] ) && ! $payload['hasVoted'] ) : ?>
 						<a class="kosher-poll-card__context-link" href="<?php echo esc_url( $payload['contextPost']['link'] ); ?>">
 							<span><?php esc_html_e( 'Linked to', 'kosher' ); ?></span>
@@ -730,19 +926,26 @@ function kosher_get_poll_markup( $poll_id ) {
 					<?php endif; ?>
 				</div>
 			</div>
+			<div class="kosher-poll-card__alert js-kosher-poll-alert" role="status" aria-live="polite" hidden></div>
 
-			<?php if ( ! is_user_logged_in() ) : ?>
+			<?php if ( 'closed' === $payload['state'] ) : ?>
 				<div class="kosher-poll-card__empty">
-					<p><?php echo esc_html( $hide_results_on_load ? __( 'Sign in to vote. Results are available below.', 'kosher' ) : __( 'Sign in to vote and view the live community results.', 'kosher' ) ); ?></p>
-					<a class="kosher-poll-card__cta" href="<?php echo esc_url( $login_url ); ?>"><?php esc_html_e( 'Log In to Vote', 'kosher' ); ?></a>
+					<p><?php esc_html_e( 'This poll is closed, but the final results are still visible below.', 'kosher' ); ?></p>
+				</div>
+			<?php elseif ( ! is_user_logged_in() ) : ?>
+				<div class="kosher-poll-card__signin">
+					<span class="kosher-poll-card__signin-icon" aria-hidden="true">
+						<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+					</span>
+					<span class="kosher-poll-card__signin-text">
+						<strong><?php esc_html_e( 'Want to vote?', 'kosher' ); ?></strong>
+						<span><?php esc_html_e( 'Log in to choose an answer.', 'kosher' ); ?></span>
+					</span>
+					<a class="kosher-poll-card__signin-button" href="<?php echo esc_url( $login_url ); ?>"><?php esc_html_e( 'Log in', 'kosher' ); ?></a>
 				</div>
 			<?php elseif ( 'scheduled' === $payload['state'] ) : ?>
 				<div class="kosher-poll-card__empty">
 					<p><?php echo esc_html( sprintf( __( 'Voting opens %s.', 'kosher' ), $payload['startLabel'] ? $payload['startLabel'] : __( 'soon', 'kosher' ) ) ); ?></p>
-				</div>
-			<?php elseif ( 'closed' === $payload['state'] ) : ?>
-				<div class="kosher-poll-card__empty">
-					<p><?php esc_html_e( 'This poll is closed, but the final results are still visible below.', 'kosher' ); ?></p>
 				</div>
 			<?php endif; ?>
 
@@ -766,7 +969,7 @@ function kosher_get_poll_markup( $poll_id ) {
 									<div class="kosher-poll-option__label-row">
 										<span class="kosher-poll-option__icon" aria-hidden="true"></span>
 										<strong class="kosher-poll-option__label"><?php echo esc_html( $option['label'] ); ?></strong>
-										<span class="kosher-poll-option__status js-kosher-poll-user-status"<?php echo $option['isUserVote'] ? '' : ' hidden'; ?>><?php esc_html_e( 'Your vote', 'kosher' ); ?></span>
+										<span class="kosher-poll-option__status js-kosher-poll-user-status" aria-label="<?php esc_attr_e( 'Your vote', 'kosher' ); ?>"<?php echo $option['isUserVote'] ? '' : ' hidden'; ?>><i class="bi bi-check-lg" aria-hidden="true"></i></span>
 									</div>
 									<?php if ( ! empty( $option['description'] ) ) : ?>
 										<span class="kosher-poll-option__description"><?php echo esc_html( $option['description'] ); ?></span>
@@ -808,6 +1011,49 @@ function kosher_get_poll_markup( $poll_id ) {
 			<?php endif; ?>
 		</div>
 	</article>
+	<?php
+
+	return (string) ob_get_clean();
+}
+
+/**
+ * Render one poll at the same card width used in poll collections.
+ *
+ * @param int $poll_id Poll ID.
+ * @return string
+ */
+function kosher_get_single_poll_markup( $poll_id ) {
+	$poll_id = absint( $poll_id );
+	$poll    = $poll_id ? get_post( $poll_id ) : null;
+
+	if ( ! $poll instanceof WP_Post || 'polls' !== $poll->post_type ) {
+		return '';
+	}
+
+	// A closed poll leaves the homepage. In articles it stays, with its final results.
+	if ( is_front_page() && 'closed' === kosher_get_poll_state( $poll_id ) ) {
+		return '';
+	}
+
+	return kosher_wrap_single_poll_card( kosher_get_poll_markup( $poll_id ) );
+}
+
+/**
+ * Put one poll card in the single-poll layout.
+ *
+ * @param string $card Card markup.
+ * @return string
+ */
+function kosher_wrap_single_poll_card( $card ) {
+	ob_start();
+	?>
+	<section class="kosher-polls-plugin kosher-polls kosher-polls--single">
+		<div class="kosher-polls-plugin__container">
+			<div class="kosher-polls__grid kosher-polls__grid--single">
+				<?php echo $card; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+			</div>
+		</div>
+	</section>
 	<?php
 
 	return (string) ob_get_clean();
@@ -949,7 +1195,7 @@ function kosher_render_poll_shortcode( $atts ) {
 		return '';
 	}
 
-	return kosher_get_poll_markup( $poll_id );
+	return kosher_get_single_poll_markup( $poll_id );
 }
 add_shortcode( 'kosher_poll', 'kosher_render_poll_shortcode' );
 add_shortcode( 'kosher_single_poll', 'kosher_render_poll_shortcode' );
@@ -965,7 +1211,7 @@ function kosher_handle_poll_payload_ajax() {
 	$poll_id = isset( $_REQUEST['poll_id'] ) ? absint( $_REQUEST['poll_id'] ) : 0;
 	$poll    = $poll_id ? get_post( $poll_id ) : null;
 
-	if ( ! $poll instanceof WP_Post || 'polls' !== $poll->post_type ) {
+	if ( ! $poll instanceof WP_Post || 'polls' !== $poll->post_type || ( 'publish' !== $poll->post_status && ! current_user_can( 'edit_post', $poll_id ) ) ) {
 		wp_send_json_error(
 			array(
 				'message' => __( 'Poll not found.', 'kosher' ),

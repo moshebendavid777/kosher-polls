@@ -1,7 +1,16 @@
 (function () {
+  if (window.kosherPollsFrontendInitialized) {
+    return;
+  }
+
+  window.kosherPollsFrontendInitialized = true;
+
   const config = window.KosherPollsPluginConfig || window.kosherPolls || {};
   const getAjaxUrl = () => config.ajaxUrl || `${window.location.origin}/wp-admin/admin-ajax.php`;
   const debugEntries = [];
+  const pollPayloadCache = new Map();
+  const alertTimers = new WeakMap();
+  const POLL_PAYLOAD_CACHE_MS = 30000;
 
   window.KosherPollsDebug = debugEntries;
 
@@ -25,6 +34,40 @@
   const formatNumber = (value) => new Intl.NumberFormat().format(value || 0);
   const canCardVote = (card) => card.dataset.canVote === 'true';
   const areResultsVisible = (card) => card.dataset.resultsVisible === 'true';
+
+  const showPollAlert = (card, message, type = 'success') => {
+    const alert = card.querySelector('.js-kosher-poll-alert');
+
+    if (!alert || !message) {
+      return;
+    }
+
+    const existingTimer = alertTimers.get(alert);
+    if (existingTimer) {
+      window.clearTimeout(existingTimer);
+    }
+
+    alert.classList.toggle('is-loading', type === 'loading');
+    alert.classList.toggle('is-error', type === 'error');
+    alert.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    alert.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
+    alert.textContent = message;
+    alert.hidden = false;
+
+    if (type === 'loading') {
+      alertTimers.delete(alert);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      alert.hidden = true;
+      alert.textContent = '';
+      alert.classList.remove('is-loading', 'is-error');
+      alertTimers.delete(alert);
+    }, type === 'error' ? 6000 : 4000);
+
+    alertTimers.set(alert, timer);
+  };
 
   const syncResultsVisibility = (card) => {
     const shouldHideOnLoad = card.dataset.hideResultsOnLoad === 'true';
@@ -122,10 +165,9 @@
     });
   };
 
-  const applyPayload = (card, payload, message) => {
+  const applyPayload = (card, payload) => {
     debug('apply_payload', {
       pollId: card.dataset.pollId || '',
-      successMessage: message || '',
       payload,
     });
 
@@ -150,11 +192,6 @@
 
     const total = card.querySelector('.js-kosher-poll-total');
     animateValue(total, payload.totalVotes || 0);
-
-    const messageNode = card.querySelector('.js-kosher-poll-message');
-    if (messageNode) {
-      messageNode.textContent = message || config.messages?.updated || config.messages?.success || 'Your vote is saved.';
-    }
 
     payload.options.forEach((optionData) => {
       const option = card.querySelector(`.kosher-poll-option[data-option-id="${optionData.id}"]`);
@@ -209,38 +246,55 @@
       return;
     }
 
-    const body = new URLSearchParams({
-      action: 'kosher_get_poll_payload',
-      poll_id: pollId,
-    });
-
-    debug('refresh_start', {
-      pollId,
-      ajaxUrl: getAjaxUrl(),
-      body: body.toString(),
-      currentCanVote: card.dataset.canVote || '',
-    });
-
     try {
-      const response = await fetch(getAjaxUrl(), {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-        },
-        body: body.toString(),
-      });
+      const cached = pollPayloadCache.get(pollId);
+      const isFresh = cached && cached.createdAt > Date.now() - POLL_PAYLOAD_CACHE_MS;
+      let request = isFresh ? cached.request : null;
 
-      const raw = await response.text();
-      const parsed = parseJsonResponse(raw);
+      if (!request) {
+        const body = new URLSearchParams({
+          action: 'kosher_get_poll_payload',
+          poll_id: pollId,
+        });
 
-      debug('refresh_response', {
-        pollId,
-        status: response.status,
-        ok: response.ok,
-        parsed,
-        rawPreview: raw.slice(0, 500),
-      });
+        debug('refresh_start', {
+          pollId,
+          ajaxUrl: getAjaxUrl(),
+          body: body.toString(),
+          currentCanVote: card.dataset.canVote || '',
+        });
+
+        request = fetch(getAjaxUrl(), {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          },
+          body: body.toString(),
+        }).then(async (response) => {
+          const raw = await response.text();
+          const parsed = parseJsonResponse(raw);
+
+          debug('refresh_response', {
+            pollId,
+            status: response.status,
+            ok: response.ok,
+            parsed,
+            rawPreview: raw.slice(0, 500),
+          });
+
+          return parsed;
+        });
+
+        pollPayloadCache.set(pollId, {
+          createdAt: Date.now(),
+          request,
+        });
+      } else {
+        debug('refresh_cache_hit', { pollId });
+      }
+
+      const parsed = await request;
 
       if (!parsed?.success || !parsed.data?.payload) {
         return null;
@@ -250,9 +304,10 @@
         config.nonce = parsed.data.voteNonce;
       }
 
-      applyPayload(card, parsed.data.payload, parsed.data.payload.canVote && !parsed.data.payload.hasVoted ? 'Please select one' : undefined);
+      applyPayload(card, parsed.data.payload);
       return parsed.data.payload;
     } catch (error) {
+      pollPayloadCache.delete(pollId);
       debug('refresh_error', {
         pollId,
         message: error?.message || String(error),
@@ -394,6 +449,11 @@
             return;
           }
 
+          if (card.dataset.loginUrl) {
+            window.location.href = card.dataset.loginUrl;
+            return;
+          }
+
           const payload = await refreshPollState(card);
 
           debug('option_click_refresh_result', {
@@ -405,6 +465,13 @@
           });
 
           if (!payload?.canVote) {
+            // The page can be older than the poll's status.
+            const message = card.querySelector('.js-kosher-poll-message');
+
+            if (payload?.state === 'closed' && message) {
+              message.textContent = 'This poll is closed. Voting has ended.';
+            }
+
             return;
           }
 
@@ -443,7 +510,6 @@
           }
 
           const checked = form.querySelector('input[type="radio"]:checked');
-          const message = card.querySelector('.js-kosher-poll-message');
           const previousVote = card.dataset.userVote || '';
 
           if (!checked || checked.value === previousVote) {
@@ -458,9 +524,7 @@
           isSavingChange = true;
           let didApplyPayload = false;
 
-          if (message) {
-            message.textContent = config.messages?.loading || 'Saving your vote...';
-          }
+          showPollAlert(card, config.messages?.loading || 'Saving your vote...', 'loading');
 
           card.querySelectorAll('input[type="radio"]').forEach((field) => {
             field.disabled = true;
@@ -470,16 +534,18 @@
             const result = await submitVote(card, checked.value);
 
             if (result.success && result.data?.payload) {
-              applyPayload(card, result.data.payload, result.data.message || config.messages?.updated);
+              applyPayload(card, result.data.payload);
+              showPollAlert(card, result.data.message || config.messages?.updated || 'Your vote has been updated.');
               didApplyPayload = true;
               return;
             }
 
             if (result.data?.payload) {
-              applyPayload(card, result.data.payload, result.data.message || config.messages?.error);
+              applyPayload(card, result.data.payload);
+              showPollAlert(card, result.data.message || config.messages?.error || 'Something went wrong while saving your vote.', 'error');
               didApplyPayload = true;
-            } else if (message) {
-              message.textContent = result.data?.message || config.messages?.error || 'Something went wrong while saving your vote.';
+            } else {
+              showPollAlert(card, result.data?.message || config.messages?.error || 'Something went wrong while saving your vote.', 'error');
             }
           } catch (error) {
             debug('autosave_error', {
@@ -487,9 +553,7 @@
               message: error?.message || String(error),
             });
 
-            if (message) {
-              message.textContent = config.messages?.error || 'Something went wrong while saving your vote.';
-            }
+            showPollAlert(card, config.messages?.error || 'Something went wrong while saving your vote.', 'error');
           } finally {
             if (!didApplyPayload) {
               card.querySelectorAll('input[type="radio"]').forEach((field) => {
@@ -522,7 +586,10 @@
         });
       });
 
-      refreshPollState(card);
+      // The card is already rendered with a complete public payload. Do not
+      // start an uncached WordPress AJAX request for every passive page view.
+      // Cached/user-specific state is refreshed on interaction above, and a
+      // successful vote returns and applies the authoritative fresh payload.
     });
 
     revealCards(Array.from(cards));

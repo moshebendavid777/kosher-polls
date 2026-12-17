@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Kosher Polls
  * Description: Poll post type, voting, analytics, admin builder, shortcode, and Gutenberg block for Kosher.com.
- * Version: 1.0.0
+ * Version: 1.1.0
  * Author: Kosher.com
  * Text Domain: kosher
  *
@@ -29,6 +29,13 @@ function kosher_polls_register_post_type() {
 			'labels'        => array(
 				'name'          => __( 'Polls', 'kosher' ),
 				'singular_name' => __( 'Poll', 'kosher' ),
+				'add_new'       => __( 'Add Poll', 'kosher' ),
+				'add_new_item'  => __( 'Add Poll', 'kosher' ),
+				'edit_item'     => __( 'Edit Poll', 'kosher' ),
+				'new_item'      => __( 'New Poll', 'kosher' ),
+				'view_item'     => __( 'View Poll', 'kosher' ),
+				'search_items'  => __( 'Search Polls', 'kosher' ),
+				'not_found'     => __( 'No polls found.', 'kosher' ),
 			),
 			'public'        => true,
 			'supports'      => array( 'title' ),
@@ -159,6 +166,7 @@ add_action( 'init', 'kosher_migrate_poll_votes_once' );
 require_once KOSHER_POLLS_PLUGIN_DIR . 'includes/core.php';
 require_once KOSHER_POLLS_PLUGIN_DIR . 'includes/analytics.php';
 require_once KOSHER_POLLS_PLUGIN_DIR . 'includes/admin.php';
+require_once KOSHER_POLLS_PLUGIN_DIR . 'includes/preview.php';
 
 /**
  * Backward-compatible helper for legacy templates.
@@ -198,8 +206,8 @@ function save_user_poll_vote( $user_id, $poll_id, $selected_option ) {
  * @return void
  */
 function render_poll( $poll_id ) {
-	if ( function_exists( 'kosher_get_poll_markup' ) ) {
-		echo kosher_get_poll_markup( $poll_id ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	if ( function_exists( 'kosher_get_single_poll_markup' ) ) {
+		echo kosher_get_single_poll_markup( $poll_id ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 	}
 }
 
@@ -246,7 +254,7 @@ function get_poll_results_data( $poll_id, $options = null ) {
  * @return string
  */
 function get_poll_results_html( $poll_id, $options = null ) {
-	return function_exists( 'kosher_get_poll_markup' ) ? kosher_get_poll_markup( $poll_id ) : '';
+	return function_exists( 'kosher_get_single_poll_markup' ) ? kosher_get_single_poll_markup( $poll_id ) : '';
 }
 
 /**
@@ -267,7 +275,10 @@ function kosher_polls_register_block() {
 			'category'        => 'kosher-blocks',
 			'keywords'        => array( 'polls', 'panel' ),
 			'render_template' => KOSHER_POLLS_PLUGIN_DIR . 'blocks/polls.php',
-			'mode'            => 'edit',
+			'mode'            => 'preview',
+			'supports'        => array(
+				'mode' => true,
+			),
 			'nowrap'          => true,
 			'icon'            => array(
 				'background' => '#7a137a',
@@ -295,13 +306,57 @@ function kosher_polls_register_block_fields() {
 			'title'                 => __( 'Block: Polls', 'kosher' ),
 			'fields'                => array(
 				array(
+					'key'           => 'field_kosher_polls_display_mode',
+					'label'         => __( 'Display', 'kosher' ),
+					'name'          => 'display_mode',
+					'type'          => 'radio',
+					'instructions'  => __( 'Show the live poll collection or choose one specific poll.', 'kosher' ),
+					'choices'       => array(
+						'collection' => __( 'All live polls', 'kosher' ),
+						'single'     => __( 'A specific poll', 'kosher' ),
+					),
+					'default_value' => 'collection',
+					'layout'        => 'horizontal',
+					'return_format' => 'value',
+				),
+				array(
+					'key'               => 'field_kosher_polls_selected_poll',
+					'label'             => __( 'Choose Poll', 'kosher' ),
+					'name'              => 'selected_poll',
+					'type'              => 'post_object',
+					'instructions'      => __( 'Search by poll question and select the poll to embed.', 'kosher' ),
+					'required'          => 1,
+					'conditional_logic' => array(
+						array(
+							array(
+								'field'    => 'field_kosher_polls_display_mode',
+								'operator' => '==',
+								'value'    => 'single',
+							),
+						),
+					),
+					'post_type'         => array( 'polls' ),
+					'allow_null'        => 0,
+					'multiple'          => 0,
+					'return_format'     => 'id',
+					'ui'                => 1,
+				),
+				array(
 					'key'               => 'field_681cb27bb1264',
 					'label'             => __( 'Title', 'kosher' ),
 					'name'              => 'title',
 					'type'              => 'text',
 					'instructions'      => '',
 					'required'          => 0,
-					'conditional_logic' => 0,
+					'conditional_logic' => array(
+						array(
+							array(
+								'field'    => 'field_kosher_polls_display_mode',
+								'operator' => '==',
+								'value'    => 'collection',
+							),
+						),
+					),
 					'wrapper'           => array(
 						'width' => '',
 						'class' => '',
